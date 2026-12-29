@@ -304,6 +304,7 @@ public class MainActivity extends AppCompatActivity {
             refreshTopBar();
             bindCamera();
         });
+        btnCredit.setOnClickListener(v -> showCreditDialog());
         btnProbe.setOnClickListener(v -> showProbeDialog());
         btnSettings.setOnClickListener(v -> showSettingsDialog());
 

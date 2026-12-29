@@ -31,6 +31,7 @@ import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
 import android.view.View;
 import android.view.WindowManager;
+import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -96,6 +97,8 @@ import java.util.concurrent.TimeUnit;
 @OptIn(markerClass = ExperimentalCamera2Interop.class)
 public class MainActivity extends AppCompatActivity {
     private static final int REQ_PERMS = 1001;
+    private static final int REQ_PICK_WM_LOGO = 2002;
+    private WatermarkProcessor watermark;
     // Matched to verified TCL T951K ISO range [100, 19200]
     private static final int[] ISO_STEPS = {0, 100, 160, 200, 400, 800, 1600, 3200, 6400, 12800, 19200};
     // Matched to verified TCL T951K shutter range [1/10000s, 0.40s]
@@ -154,9 +157,13 @@ public class MainActivity extends AppCompatActivity {
     private Range<Long> expRange;
     private Range<Integer> evRange;
     private float evStep = 1f / 3f;
+    private float maxFocusDiopters = 10f; // queried from LENS_INFO_MINIMUM_FOCUS_DISTANCE
 
     private int manualIsoIdx = 0;
     private int manualShutterIdx = 0;
+    private int manualFocusProgress = 0; // 0 = AUTO, 1..100 = ∞ -> closest
+    private int macroFocusProgress = 100; // default closest macro focus
+    private boolean macroAutoFocus = false;
     private int wbIdx = 0;
     private int evIndex = 0;
 
@@ -177,11 +184,12 @@ public class MainActivity extends AppCompatActivity {
     private TextView btnFlash, btnTimer, btnRes, btnHdrFmt, btnCredit, btnProbe, btnSettings, btnSwitchCam;
     private View btnShutter;
     private ImageView thumbView;
-    private LinearLayout proPanel;
-    private TextView lblEv, lblIso, lblShutter, btnWb, btnProReset;
-    private SeekBar seekEv, seekIso, seekShutter;
+    private LinearLayout proPanel, macroPanel;
+    private TextView lblEv, lblIso, lblShutter, lblFocus, btnWb, btnProReset;
+    private TextView lblMacroDist, btnMacroClose, btnMacro15, btnMacro30, btnMacroAf, btnMacroTorch;
+    private SeekBar seekEv, seekIso, seekShutter, seekFocus, seekMacro;
     private TextView zoom1, zoom2, zoom3, zoom6;
-    private TextView modeFast, modeAction, modeHdr, modeNight, modeRaw, modePro, modeVideo;
+    private TextView modeFast, modeAction, modeMacro, modeHdr, modeNight, modeRaw, modePro, modeVideo;
 
     private final Runnable burstRunnable = new Runnable() {
         @Override
@@ -210,6 +218,7 @@ public class MainActivity extends AppCompatActivity {
         setContentView(R.layout.activity_main);
 
         settings = new CameraSettings(this);
+        watermark = new WatermarkProcessor(this);
         ioExecutor = Executors.newFixedThreadPool(2);
 
         bindViews();
@@ -290,14 +299,25 @@ public class MainActivity extends AppCompatActivity {
         thumbView = findViewById(R.id.thumbView);
 
         proPanel = findViewById(R.id.proPanel);
+        macroPanel = findViewById(R.id.macroPanel);
         lblEv = findViewById(R.id.lblEv);
         lblIso = findViewById(R.id.lblIso);
         lblShutter = findViewById(R.id.lblShutter);
+        lblFocus = findViewById(R.id.lblFocus);
         btnWb = findViewById(R.id.btnWb);
         btnProReset = findViewById(R.id.btnProReset);
         seekEv = findViewById(R.id.seekEv);
         seekIso = findViewById(R.id.seekIso);
         seekShutter = findViewById(R.id.seekShutter);
+        seekFocus = findViewById(R.id.seekFocus);
+
+        lblMacroDist = findViewById(R.id.lblMacroDist);
+        seekMacro = findViewById(R.id.seekMacro);
+        btnMacroClose = findViewById(R.id.btnMacroClose);
+        btnMacro15 = findViewById(R.id.btnMacro15);
+        btnMacro30 = findViewById(R.id.btnMacro30);
+        btnMacroAf = findViewById(R.id.btnMacroAf);
+        btnMacroTorch = findViewById(R.id.btnMacroTorch);
 
         zoom1 = findViewById(R.id.zoom1);
         zoom2 = findViewById(R.id.zoom2);
@@ -306,6 +326,7 @@ public class MainActivity extends AppCompatActivity {
 
         modeFast = findViewById(R.id.modeFast);
         modeAction = findViewById(R.id.modeAction);
+        modeMacro = findViewById(R.id.modeMacro);
         modeHdr = findViewById(R.id.modeHdr);
         modeNight = findViewById(R.id.modeNight);
         modeRaw = findViewById(R.id.modeRaw);
@@ -356,6 +377,7 @@ public class MainActivity extends AppCompatActivity {
         // Mode strip
         modeFast.setOnClickListener(v -> switchMode(CameraSettings.MODE_FAST));
         modeAction.setOnClickListener(v -> switchMode(CameraSettings.MODE_ACTION));
+        modeMacro.setOnClickListener(v -> switchMode(CameraSettings.MODE_MACRO));
         modeHdr.setOnClickListener(v -> switchMode(CameraSettings.MODE_HDR));
         modeNight.setOnClickListener(v -> switchMode(CameraSettings.MODE_NIGHT));
         modeRaw.setOnClickListener(v -> {
@@ -443,6 +465,30 @@ public class MainActivity extends AppCompatActivity {
             lblShutter.setText("S " + SHUTTER_LABELS[manualShutterIdx]);
             applyLiveProSettings();
         }));
+        seekFocus.setOnSeekBarChangeListener(new SimpleSeek(() -> {
+            manualFocusProgress = seekFocus.getProgress();
+            lblFocus.setText(formatFocusLabel(manualFocusProgress, false));
+            applyLiveProSettings();
+        }));
+        seekMacro.setOnSeekBarChangeListener(new SimpleSeek(() -> {
+            macroAutoFocus = false;
+            macroFocusProgress = seekMacro.getProgress();
+            updateMacroButtons(macroFocusProgress == 100 ? "CLOSE" : "");
+            lblMacroDist.setText(formatFocusLabel(macroFocusProgress, true));
+            applyMacroFocus();
+        }));
+        btnMacroClose.setOnClickListener(v -> setMacroPreset(100, false, "CLOSE"));
+        btnMacro15.setOnClickListener(v -> setMacroPreset(diopterToProgress(100f / 15f), false, "15cm"));
+        btnMacro30.setOnClickListener(v -> setMacroPreset(diopterToProgress(100f / 30f), false, "30cm"));
+        btnMacroAf.setOnClickListener(v -> setMacroPreset(0, true, "AF"));
+        btnMacroTorch.setOnClickListener(v -> {
+            torchOn = !torchOn;
+            if (camera != null && camera.getCameraInfo().hasFlashUnit()) {
+                camera.getCameraControl().enableTorch(torchOn);
+            }
+            btnMacroTorch.setBackgroundResource(torchOn ? R.drawable.bg_pill_hdr : R.drawable.bg_pill);
+            refreshTopBar();
+        });
         btnWb.setOnClickListener(v -> {
             wbIdx = (wbIdx + 1) % WB_MODES.length;
             btnWb.setText("WB: " + WB_LABELS[wbIdx]);
@@ -451,13 +497,16 @@ public class MainActivity extends AppCompatActivity {
         btnProReset.setOnClickListener(v -> {
             manualIsoIdx = 0;
             manualShutterIdx = 0;
+            manualFocusProgress = 0;
             wbIdx = 0;
             evIndex = 0;
             seekIso.setProgress(0);
             seekShutter.setProgress(0);
+            seekFocus.setProgress(0);
             if (evRange != null) seekEv.setProgress(-evRange.getLower());
             lblIso.setText("ISO AUTO");
             lblShutter.setText("S AUTO");
+            lblFocus.setText("MF AUTO");
             lblEv.setText("EV 0.0");
             btnWb.setText("WB: AUTO");
             if (camera != null) camera.getCameraControl().setExposureCompensationIndex(0);
@@ -655,6 +704,8 @@ public class MainActivity extends AppCompatActivity {
             Camera2CameraInfo c2 = Camera2CameraInfo.from(info);
             isoRange = c2.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE);
             expRange = c2.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE);
+            Float minFocusD = c2.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE);
+            maxFocusDiopters = (minFocusD != null && minFocusD > 0f) ? minFocusD : 0f;
         } catch (Exception ignored) {
         }
 
@@ -665,8 +716,73 @@ public class MainActivity extends AppCompatActivity {
             applyLiveProSettings();
         } else if (CameraSettings.MODE_ACTION.equals(currentMode)) {
             applyActionShutterLock();
+        } else if (CameraSettings.MODE_MACRO.equals(currentMode)) {
+            if (maxFocusDiopters <= 0f) {
+                lblMacroDist.setText("MACRO FIXED");
+            } else {
+                lblMacroDist.setText(macroAutoFocus ? "MACRO AF" : formatFocusLabel(macroFocusProgress, true));
+            }
+            applyMacroFocus();
         } else {
             resetAutoExposureControl();
+        }
+    }
+
+    private int diopterToProgress(float targetDiopters) {
+        if (maxFocusDiopters <= 0f) return 0;
+        float ratio = Math.max(0.01f, Math.min(1f, targetDiopters / maxFocusDiopters));
+        return Math.max(1, Math.min(100, Math.round(ratio * 100f)));
+    }
+
+    private float progressToDiopters(int progress) {
+        if (maxFocusDiopters <= 0f || progress <= 0) return 0f;
+        return maxFocusDiopters * (progress / 100f);
+    }
+
+    private String formatFocusLabel(int progress, boolean isMacro) {
+        String prefix = isMacro ? "MACRO " : "MF ";
+        if (maxFocusDiopters <= 0f) return prefix + "FIXED";
+        if (progress <= 0) return prefix + "AUTO";
+        float d = progressToDiopters(progress);
+        if (d < 0.05f) return prefix + "∞";
+        float cm = 100f / d;
+        if (cm < 100f) return String.format(Locale.US, "%s~%.0fcm", prefix, cm);
+        return String.format(Locale.US, "%s~%.1fm", prefix, cm / 100f);
+    }
+
+    private void setMacroPreset(int progress, boolean autoFocus, String activeKey) {
+        macroAutoFocus = autoFocus;
+        macroFocusProgress = progress;
+        seekMacro.setProgress(autoFocus ? 0 : progress);
+        lblMacroDist.setText(autoFocus ? "MACRO AF" : formatFocusLabel(progress, true));
+        updateMacroButtons(activeKey);
+        applyMacroFocus();
+    }
+
+    private void updateMacroButtons(String activeKey) {
+        TextView[] btns = {btnMacroClose, btnMacro15, btnMacro30, btnMacroAf};
+        String[] keys = {"CLOSE", "15cm", "30cm", "AF"};
+        for (int i = 0; i < btns.length; i++) {
+            boolean active = keys[i].equals(activeKey);
+            btns[i].setBackgroundResource(active ? R.drawable.bg_pill_hdr : R.drawable.bg_pill);
+            btns[i].setTextColor(active ? 0xFF000000 : (i == 3 ? 0xFF22C55E : 0xFFFFFFFF));
+        }
+    }
+
+    private void applyMacroFocus() {
+        if (camera == null) return;
+        try {
+            CaptureRequestOptions.Builder b = new CaptureRequestOptions.Builder();
+            b.setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON);
+            b.setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_AUTO);
+            if (!macroAutoFocus && maxFocusDiopters > 0f) {
+                b.setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF);
+                b.setCaptureRequestOption(CaptureRequest.LENS_FOCUS_DISTANCE, progressToDiopters(macroFocusProgress));
+            } else {
+                b.setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
+            }
+            Camera2CameraControl.from(camera.getCameraControl()).setCaptureRequestOptions(b.build());
+        } catch (Exception ignored) {
         }
     }
 
@@ -675,9 +791,10 @@ public class MainActivity extends AppCompatActivity {
         try {
             CaptureRequestOptions.Builder b = new CaptureRequestOptions.Builder();
             b.setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF);
+            b.setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
             long exp = 2_000_000L; // 1/500s freeze motion
             if (expRange != null) exp = Math.max(expRange.getLower(), Math.min(expRange.getUpper(), exp));
-            int iso = 800; // bright indoor/outdoor balanced default; user can switch to PRO for fine tuning
+            int iso = 800;
             if (isoRange != null) iso = Math.max(isoRange.getLower(), Math.min(isoRange.getUpper(), iso));
             b.setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, exp);
             b.setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY, iso);
@@ -692,6 +809,7 @@ public class MainActivity extends AppCompatActivity {
         try {
             CaptureRequestOptions.Builder b = new CaptureRequestOptions.Builder();
             b.setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON);
+            b.setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
             b.setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_AUTO);
             Camera2CameraControl.from(camera.getCameraControl()).setCaptureRequestOptions(b.build());
         } catch (Exception ignored) {
@@ -715,6 +833,12 @@ public class MainActivity extends AppCompatActivity {
             } else {
                 b.setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON);
             }
+            if (manualFocusProgress > 0 && maxFocusDiopters > 0f) {
+                b.setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF);
+                b.setCaptureRequestOption(CaptureRequest.LENS_FOCUS_DISTANCE, progressToDiopters(manualFocusProgress));
+            } else {
+                b.setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
+            }
             Camera2CameraControl.from(camera.getCameraControl()).setCaptureRequestOptions(b.build());
         } catch (Exception ignored) {
         }
@@ -726,6 +850,7 @@ public class MainActivity extends AppCompatActivity {
         currentMode = newMode;
         updateModeButtons();
         proPanel.setVisibility(CameraSettings.MODE_PRO.equals(newMode) ? View.VISIBLE : View.GONE);
+        macroPanel.setVisibility(CameraSettings.MODE_MACRO.equals(newMode) ? View.VISIBLE : View.GONE);
         btnShutter.setBackgroundResource(
                 CameraSettings.MODE_VIDEO.equals(newMode) ? R.drawable.bg_shutter_video : R.drawable.bg_shutter_photo
         );
@@ -735,17 +860,22 @@ public class MainActivity extends AppCompatActivity {
             Toast.makeText(this, "In-App Night Stack: รวม " + settings.getNightFrames() + " เฟรม + OIS ลด noise", Toast.LENGTH_SHORT).show();
         } else if (CameraSettings.MODE_ACTION.equals(newMode)) {
             Toast.makeText(this, "ACTION: ล็อกชัตเตอร์ไว 1/500s + ปิด NR/Edge", Toast.LENGTH_SHORT).show();
+        } else if (CameraSettings.MODE_MACRO.equals(newMode)) {
+            Toast.makeText(this, "SUPER MACRO: เลื่อนสไลเดอร์ปรับระยะโฟกัสใกล้สุดได้เลย", Toast.LENGTH_SHORT).show();
         }
         bindCamera();
+        if (CameraSettings.MODE_MACRO.equals(newMode)) {
+            mainHandler.postDelayed(() -> setZoomRatio(2.0f), 180L);
+        }
     }
 
     private void updateModeButtons() {
-        TextView[] all = {modeFast, modeAction, modeHdr, modeNight, modePro, modeVideo};
-        String[] keys = {CameraSettings.MODE_FAST, CameraSettings.MODE_ACTION, CameraSettings.MODE_HDR,
-                CameraSettings.MODE_NIGHT, CameraSettings.MODE_PRO, CameraSettings.MODE_VIDEO};
+        TextView[] all = {modeFast, modeAction, modeMacro, modeHdr, modeNight, modePro, modeVideo};
+        String[] keys = {CameraSettings.MODE_FAST, CameraSettings.MODE_ACTION, CameraSettings.MODE_MACRO,
+                CameraSettings.MODE_HDR, CameraSettings.MODE_NIGHT, CameraSettings.MODE_PRO, CameraSettings.MODE_VIDEO};
         for (int i = 0; i < all.length; i++) {
             boolean active = currentMode.equals(keys[i]);
-            if (active && CameraSettings.MODE_HDR.equals(keys[i])) {
+            if (active && (CameraSettings.MODE_HDR.equals(keys[i]) || CameraSettings.MODE_MACRO.equals(keys[i]))) {
                 all[i].setBackgroundResource(R.drawable.bg_pill_hdr);
                 all[i].setTextColor(0xFF000000);
             } else if (active) {
@@ -753,7 +883,7 @@ public class MainActivity extends AppCompatActivity {
                 all[i].setTextColor(0xFFFFFFFF);
             } else {
                 all[i].setBackgroundResource(R.drawable.bg_pill);
-                int txtCol = CameraSettings.MODE_HDR.equals(keys[i]) ? 0xFFFBBF24
+                int txtCol = (CameraSettings.MODE_HDR.equals(keys[i]) || CameraSettings.MODE_MACRO.equals(keys[i])) ? 0xFFFBBF24
                         : CameraSettings.MODE_ACTION.equals(keys[i]) ? 0xFF22C55E : 0xFFFFFFFF;
                 all[i].setTextColor(txtCol);
             }
@@ -865,36 +995,80 @@ public class MainActivity extends AppCompatActivity {
         triggerShutterFeedback();
 
         final long tStart = SystemClock.elapsedRealtime();
-        String name = new SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(System.currentTimeMillis());
-        ContentValues cv = new ContentValues();
-        cv.put(MediaStore.MediaColumns.DISPLAY_NAME, "FCX_" + name + ".jpg");
-        cv.put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg");
-        cv.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DCIM + "/FastCamX");
+        final String name = "FCX_" + new SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(System.currentTimeMillis()) + ".jpg";
 
-        ImageCapture.OutputFileOptions opts = new ImageCapture.OutputFileOptions.Builder(
-                getContentResolver(),
-                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                cv
-        ).build();
+        // Fast zero-overhead direct file path when watermark is OFF
+        if (!watermark.isEnabled()) {
+            ContentValues cv = new ContentValues();
+            cv.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+            cv.put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg");
+            cv.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DCIM + "/FastCamX");
 
-        imageCapture.takePicture(opts, ioExecutor, new ImageCapture.OnImageSavedCallback() {
+            ImageCapture.OutputFileOptions opts = new ImageCapture.OutputFileOptions.Builder(
+                    getContentResolver(),
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                    cv
+            ).build();
+
+            imageCapture.takePicture(opts, ioExecutor, new ImageCapture.OnImageSavedCallback() {
+                @Override
+                public void onCaptureStarted() {
+                    lastShutterMs = SystemClock.elapsedRealtime() - tStart;
+                }
+
+                @Override
+                public void onImageSaved(@NonNull ImageCapture.OutputFileResults results) {
+                    long totalMs = SystemClock.elapsedRealtime() - tStart;
+                    lastSaveMs = Math.max(0, totalMs - lastShutterMs);
+                    Uri uri = results.getSavedUri();
+                    runOnUiThread(() -> {
+                        if (uri != null) {
+                            lastSavedUri = uri;
+                            thumbView.setImageURI(null);
+                            thumbView.setImageURI(uri);
+                        }
+                        updateHud(isBurst ? ("BURST #" + burstCount) : "SAVED");
+                    });
+                }
+
+                @Override
+                public void onError(@NonNull ImageCaptureException exc) {
+                    runOnUiThread(() ->
+                            Toast.makeText(MainActivity.this, "ถ่ายไม่สำเร็จ: " + exc.getMessage(), Toast.LENGTH_SHORT).show()
+                    );
+                }
+            });
+            return;
+        }
+
+        // Watermark + Timestamp enabled path (runs async on ioExecutor)
+        imageCapture.takePicture(ioExecutor, new ImageCapture.OnImageCapturedCallback() {
             @Override
             public void onCaptureStarted() {
                 lastShutterMs = SystemClock.elapsedRealtime() - tStart;
             }
 
             @Override
-            public void onImageSaved(@NonNull ImageCapture.OutputFileResults results) {
+            public void onCaptureSuccess(@NonNull ImageProxy image) {
+                Bitmap bmp = imageProxyToBitmap(image);
+                image.close();
+                if (bmp == null) {
+                    runOnUiThread(() -> Toast.makeText(MainActivity.this, "ประมวลผลภาพไม่สำเร็จ", Toast.LENGTH_SHORT).show());
+                    return;
+                }
+                Bitmap stamped = watermark.apply(bmp);
+                if (stamped != bmp && !bmp.isRecycled()) bmp.recycle();
+                Uri uri = saveBitmapToGallery(stamped, name);
+                stamped.recycle();
                 long totalMs = SystemClock.elapsedRealtime() - tStart;
                 lastSaveMs = Math.max(0, totalMs - lastShutterMs);
-                Uri uri = results.getSavedUri();
                 runOnUiThread(() -> {
                     if (uri != null) {
                         lastSavedUri = uri;
                         thumbView.setImageURI(null);
                         thumbView.setImageURI(uri);
                     }
-                    updateHud(isBurst ? ("BURST #" + burstCount) : "SAVED");
+                    updateHud(isBurst ? ("BURST+WM #" + burstCount) : "WM SAVED");
                 });
             }
 
@@ -930,6 +1104,11 @@ public class MainActivity extends AppCompatActivity {
                     if (b != fused && !b.isRecycled()) b.recycle();
                 }
                 if (fused != null) {
+                    if (watermark.isEnabled()) {
+                        Bitmap stamped = watermark.apply(fused);
+                        if (stamped != fused && !fused.isRecycled()) fused.recycle();
+                        fused = stamped;
+                    }
                     String name = "FCX_HDR_" + new SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(System.currentTimeMillis()) + ".jpg";
                     Uri uri = saveBitmapToGallery(fused, name);
                     fused.recycle();
@@ -1009,6 +1188,11 @@ public class MainActivity extends AppCompatActivity {
                     if (b != stacked && !b.isRecycled()) b.recycle();
                 }
                 if (stacked != null) {
+                    if (watermark.isEnabled()) {
+                        Bitmap stamped = watermark.apply(stacked);
+                        if (stamped != stacked && !stacked.isRecycled()) stacked.recycle();
+                        stacked = stamped;
+                    }
                     String name = "FCX_NIGHT_" + new SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(System.currentTimeMillis()) + ".jpg";
                     Uri uri = saveBitmapToGallery(stacked, name);
                     stacked.recycle();
@@ -1174,6 +1358,7 @@ public class MainActivity extends AppCompatActivity {
                 "แสดงแถบความเร็ว HUD: " + (settings.isHudEnabled() ? "ON" : "OFF"),
                 "ปุ่มลด/เพิ่มเสียงถ่ายภาพ: " + (settings.isVolumeShutterEnabled() ? "ON" : "OFF"),
                 "สั่นตอนกดชัตเตอร์ (Haptic): " + (settings.isHapticEnabled() ? "ON" : "OFF"),
+                "💧 ลายน้ำ + Timestamp (Custom): " + (watermark.isEnabled() ? "ON" : "OFF"),
                 "🔄 เช็กอัปเดต (GitHub OTA) — v" + getAppVersion(),
                 "✨ อยากรูปสวย? เปิด Maewmao Photo Enhancer",
         };
@@ -1222,11 +1407,15 @@ public class MainActivity extends AppCompatActivity {
                         case 12: settings.setVolumeShutterEnabled(!settings.isVolumeShutterEnabled()); break;
                         case 13: settings.setHapticEnabled(!settings.isHapticEnabled()); break;
                         case 14: {
+                            showWatermarkDialog();
+                            return;
+                        }
+                        case 15: {
                             Toast.makeText(this, "กำลังเช็กอัปเดตจาก GitHub...", Toast.LENGTH_SHORT).show();
                             OtaUpdater.check(this, getAppVersion(), false);
                             return;
                         }
-                        case 15: {
+                        case 16: {
                             OtaUpdater.openUrl(this, OtaUpdater.ENHANCER_URL);
                             return;
                         }
@@ -1235,6 +1424,121 @@ public class MainActivity extends AppCompatActivity {
                 })
                 .setPositiveButton("ปิด", null)
                 .show();
+    }
+
+    private void showWatermarkDialog() {
+        String[] items = {
+                "เปิดใช้งานลายน้ำ + Timestamp: " + (watermark.isEnabled() ? "ON ✅" : "OFF"),
+                "ข้อความลายน้ำ: " + (watermark.getText().isEmpty() ? "(ไม่ใส่)" : watermark.getText()),
+                "อัปโหลดภาพโลโก้: " + (watermark.hasLogo() ? "มีโลโก้แล้ว (แตะเปลี่ยน)" : "ยังไม่ได้เลือก"),
+                "ลบรูปโลโก้ออก",
+                "รูปแบบวันที่ (DMY/YMD): " + WatermarkProcessor.DATE_LABELS[watermark.getDateFormatIdx()],
+                "ฟอนต์ (Font): " + WatermarkProcessor.FONT_LABELS[watermark.getFontIdx()],
+                "ตำแหน่งวาง: " + WatermarkProcessor.POS_LABELS[watermark.getPosIdx()],
+                "ขนาดลายน้ำ: " + watermark.getScalePct() + "%",
+                "ความทึบแสง (Opacity): " + watermark.getOpacityPct() + "%",
+                "แถบพื้นหลังสีดำอ่านง่าย: " + (watermark.isDarkBgEnabled() ? "ON" : "OFF"),
+        };
+        new AlertDialog.Builder(this)
+                .setTitle("💧 ตั้งค่าลายน้ำ + Timestamp")
+                .setItems(items, (d, which) -> {
+                    switch (which) {
+                        case 0:
+                            watermark.setEnabled(!watermark.isEnabled());
+                            showWatermarkDialog();
+                            break;
+                        case 1: {
+                            EditText et = new EditText(this);
+                            et.setText(watermark.getText());
+                            et.setHint("เช่น Shot on Ultra 60 / ชื่อร้าน / พิกัด");
+                            int pad = (int) (20 * getResources().getDisplayMetrics().density);
+                            et.setPadding(pad, pad, pad, pad);
+                            new AlertDialog.Builder(this)
+                                    .setTitle("แก้ไขข้อความลายน้ำ")
+                                    .setView(et)
+                                    .setPositiveButton("บันทึก", (dd, ww) -> {
+                                        watermark.setText(et.getText().toString().trim());
+                                        showWatermarkDialog();
+                                    })
+                                    .setNegativeButton("ยกเลิก", (dd, ww) -> showWatermarkDialog())
+                                    .show();
+                            break;
+                        }
+                        case 2: {
+                            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                            i.addCategory(Intent.CATEGORY_OPENABLE);
+                            i.setType("image/*");
+                            startActivityForResult(Intent.createChooser(i, "เลือกรูปโลโก้ลายน้ำ (PNG/JPG)"), REQ_PICK_WM_LOGO);
+                            break;
+                        }
+                        case 3:
+                            watermark.clearLogo();
+                            Toast.makeText(this, "ลบโลโก้ออกแล้ว", Toast.LENGTH_SHORT).show();
+                            showWatermarkDialog();
+                            break;
+                        case 4:
+                            new AlertDialog.Builder(this)
+                                    .setTitle("เลือกรูปแบบวันที่ / Timestamp")
+                                    .setSingleChoiceItems(WatermarkProcessor.DATE_LABELS, watermark.getDateFormatIdx(), (dd, idx) -> {
+                                        watermark.setDateFormatIdx(idx);
+                                        dd.dismiss();
+                                        showWatermarkDialog();
+                                    })
+                                    .setNegativeButton("ยกเลิก", (dd, ww) -> showWatermarkDialog())
+                                    .show();
+                            break;
+                        case 5:
+                            new AlertDialog.Builder(this)
+                                    .setTitle("เลือกฟอนต์ (Font)")
+                                    .setSingleChoiceItems(WatermarkProcessor.FONT_LABELS, watermark.getFontIdx(), (dd, idx) -> {
+                                        watermark.setFontIdx(idx);
+                                        dd.dismiss();
+                                        showWatermarkDialog();
+                                    })
+                                    .setNegativeButton("ยกเลิก", (dd, ww) -> showWatermarkDialog())
+                                    .show();
+                            break;
+                        case 6:
+                            new AlertDialog.Builder(this)
+                                    .setTitle("เลือกตำแหน่งวางลายน้ำ")
+                                    .setSingleChoiceItems(WatermarkProcessor.POS_LABELS, watermark.getPosIdx(), (dd, idx) -> {
+                                        watermark.setPosIdx(idx);
+                                        dd.dismiss();
+                                        showWatermarkDialog();
+                                    })
+                                    .setNegativeButton("ยกเลิก", (dd, ww) -> showWatermarkDialog())
+                                    .show();
+                            break;
+                        case 7: {
+                            int s = watermark.getScalePct();
+                            watermark.setScalePct(s == 100 ? 125 : s == 125 ? 150 : s == 150 ? 75 : 100);
+                            showWatermarkDialog();
+                            break;
+                        }
+                        case 8: {
+                            int o = watermark.getOpacityPct();
+                            watermark.setOpacityPct(o == 88 ? 100 : o == 100 ? 65 : o == 65 ? 45 : 88);
+                            showWatermarkDialog();
+                            break;
+                        }
+                        case 9:
+                            watermark.setDarkBgEnabled(!watermark.isDarkBgEnabled());
+                            showWatermarkDialog();
+                            break;
+                    }
+                })
+                .setPositiveButton("เสร็จสิ้น", null)
+                .show();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_PICK_WM_LOGO && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            boolean ok = watermark.saveLogoFromUri(data.getData());
+            Toast.makeText(this, ok ? "✅ บันทึกโลโก้ลายน้ำแล้ว" : "โหลดรูปโลโก้ไม่สำเร็จ", Toast.LENGTH_SHORT).show();
+            showWatermarkDialog();
+        }
     }
 
     private void showProbeDialog() {

@@ -9,6 +9,7 @@ public final class CameraSettings {
 
     public static final String MODE_FAST = "FAST";
     public static final String MODE_ACTION = "ACTION";
+    public static final String MODE_MACRO = "MACRO";
     public static final String MODE_HDR = "HDR";
     public static final String MODE_NIGHT = "NIGHT";
     public static final String MODE_RAW = "RAW";

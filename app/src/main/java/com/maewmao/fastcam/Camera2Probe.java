@@ -108,6 +108,12 @@ public final class Camera2Probe {
                 sb.append("  HiRes JPEG: ").append(maxHiJpeg).append(" | YUV: ").append(maxYuv).append("\n");
                 sb.append("  RAW_SENSOR: ").append(maxRaw).append("\n");
                 sb.append("  Focal: ").append(focals == null ? "-" : Arrays.toString(focals)).append(" mm | OIS: ").append(hasOis ? "YES" : "NO").append("\n");
+                Float minFocusD = cc.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE);
+                if (minFocusD != null && minFocusD > 0f) {
+                    sb.append(String.format("  Min Focus: %.1f D (~%.0f cm)\n", minFocusD, 100.0 / minFocusD));
+                } else {
+                    sb.append("  Min Focus: FIXED\n");
+                }
                 sb.append("  LogicalMultiCam: ").append(hasLogical ? "YES" : "NO")
                   .append(" | RAW: ").append(hasRaw ? "YES" : "NO")
                   .append(" | ZSL-Reproc: ").append(hasPrivateReproc ? "YES" : "NO").append("\n");

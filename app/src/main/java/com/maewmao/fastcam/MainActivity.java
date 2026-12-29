@@ -76,6 +76,9 @@ import androidx.camera.video.VideoRecordEvent;
 import androidx.camera.view.PreviewView;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 
 import com.google.common.util.concurrent.ListenableFuture;
 
@@ -210,6 +213,7 @@ public class MainActivity extends AppCompatActivity {
         ioExecutor = Executors.newFixedThreadPool(2);
 
         bindViews();
+        applyEdgeToEdgeInsets();
         wireEvents();
         refreshTopBar();
         gridOverlay.setShowGrid(settings.isGridEnabled());
@@ -230,8 +234,40 @@ public class MainActivity extends AppCompatActivity {
         try {
             return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception e) {
-            return "1.4.0";
+            return "1.4.2";
         }
+    }
+
+    private void applyEdgeToEdgeInsets() {
+        View topBar = findViewById(R.id.topBar);
+        View bottomPanel = findViewById(R.id.bottomPanel);
+        float dp = getResources().getDisplayMetrics().density;
+        ViewCompat.setOnApplyWindowInsetsListener(topBar, (v, windowInsets) -> {
+            Insets ins = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
+            );
+            v.setPadding(
+                    (int) (10 * dp) + ins.left,
+                    ins.top + (int) (8 * dp),
+                    (int) (10 * dp) + ins.right,
+                    (int) (10 * dp)
+            );
+            return windowInsets;
+        });
+        ViewCompat.setOnApplyWindowInsetsListener(bottomPanel, (v, windowInsets) -> {
+            Insets ins = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
+            );
+            v.setPadding(
+                    (int) (10 * dp) + ins.left,
+                    (int) (8 * dp),
+                    (int) (10 * dp) + ins.right,
+                    ins.bottom + (int) (14 * dp)
+            );
+            return windowInsets;
+        });
+        ViewCompat.requestApplyInsets(topBar);
+        ViewCompat.requestApplyInsets(bottomPanel);
     }
 
     private void bindViews() {
@@ -315,18 +351,7 @@ public class MainActivity extends AppCompatActivity {
             bindCamera();
         });
 
-        thumbView.setOnClickListener(v -> {
-            if (lastSavedUri != null) {
-                Intent i = new Intent(Intent.ACTION_VIEW);
-                i.setDataAndType(lastSavedUri, "image/*");
-                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                try {
-                    startActivity(i);
-                } catch (Exception e) {
-                    Toast.makeText(this, "เปิดแกลเลอรีไม่ได้", Toast.LENGTH_SHORT).show();
-                }
-            }
-        });
+        thumbView.setOnClickListener(v -> openGallery());
 
         // Mode strip
         modeFast.setOnClickListener(v -> switchMode(CameraSettings.MODE_FAST));
@@ -1287,6 +1312,35 @@ public class MainActivity extends AppCompatActivity {
             return true;
         }
         return super.onKeyDown(keyCode, event);
+    }
+
+    private void openGallery() {
+        // 1. Try viewing the last captured photo directly in Default Gallery
+        if (lastSavedUri != null) {
+            try {
+                Intent i = new Intent(Intent.ACTION_VIEW);
+                i.setDataAndType(lastSavedUri, "image/*");
+                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                startActivity(i);
+                return;
+            } catch (Exception ignored) {
+            }
+        }
+        // 2. Fallback: open MediaStore images in Default Gallery
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image/*");
+            startActivity(i);
+            return;
+        } catch (Exception ignored) {
+        }
+        // 3. Fallback: launch system Gallery app category
+        try {
+            Intent i = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_GALLERY);
+            startActivity(i);
+        } catch (Exception e) {
+            Toast.makeText(this, "ไม่พบแอพแกลเลอรีในเครื่อง", Toast.LENGTH_SHORT).show();
+        }
     }
 
     @Override

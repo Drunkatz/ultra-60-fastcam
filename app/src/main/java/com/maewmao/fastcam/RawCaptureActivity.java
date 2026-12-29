@@ -39,6 +39,9 @@ import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 
 import java.io.OutputStream;
 import java.text.SimpleDateFormat;
@@ -105,6 +108,20 @@ public class RawCaptureActivity extends AppCompatActivity {
         rawShutterLbl = findViewById(R.id.rawShutterLbl);
         rawIsoSeek = findViewById(R.id.rawIsoSeek);
         rawShutterSeek = findViewById(R.id.rawShutterSeek);
+
+        View rawTopBar = findViewById(R.id.rawTopBar);
+        View rawBottomBar = findViewById(R.id.rawBottomBar);
+        float dp = getResources().getDisplayMetrics().density;
+        ViewCompat.setOnApplyWindowInsetsListener(rawTopBar, (v, windowInsets) -> {
+            Insets ins = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+            v.setPadding((int) (12 * dp) + ins.left, ins.top + (int) (10 * dp), (int) (12 * dp) + ins.right, (int) (10 * dp));
+            return windowInsets;
+        });
+        ViewCompat.setOnApplyWindowInsetsListener(rawBottomBar, (v, windowInsets) -> {
+            Insets ins = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+            v.setPadding((int) (14 * dp) + ins.left, (int) (12 * dp), (int) (14 * dp) + ins.right, ins.bottom + (int) (14 * dp));
+            return windowInsets;
+        });
 
         camManager = (CameraManager) getSystemService(Context.CAMERA_SERVICE);
         ioExecutor = Executors.newSingleThreadExecutor();

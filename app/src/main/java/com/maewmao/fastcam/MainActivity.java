@@ -1,0 +1,1314 @@
+package com.maewmao.fastcam;
+
+import android.Manifest;
+import android.annotation.SuppressLint;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.ContentValues;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Matrix;
+import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CaptureRequest;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.provider.MediaStore;
+import android.util.Range;
+import android.util.Size;
+import android.view.HapticFeedbackConstants;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.ScaleGestureDetector;
+import android.view.View;
+import android.view.WindowManager;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.SeekBar;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.OptIn;
+import androidx.appcompat.app.AlertDialog;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.camera.camera2.interop.Camera2CameraControl;
+import androidx.camera.camera2.interop.Camera2CameraInfo;
+import androidx.camera.camera2.interop.Camera2Interop;
+import androidx.camera.camera2.interop.CaptureRequestOptions;
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop;
+import androidx.camera.core.Camera;
+import androidx.camera.core.CameraInfo;
+import androidx.camera.core.CameraSelector;
+import androidx.camera.core.ExposureState;
+import androidx.camera.core.FocusMeteringAction;
+import androidx.camera.core.ImageCapture;
+import androidx.camera.core.ImageCaptureCapabilities;
+import androidx.camera.core.ImageCaptureException;
+import androidx.camera.core.ImageProxy;
+import androidx.camera.core.MeteringPoint;
+import androidx.camera.core.Preview;
+import androidx.camera.core.ZoomState;
+import androidx.camera.core.resolutionselector.AspectRatioStrategy;
+import androidx.camera.core.resolutionselector.ResolutionSelector;
+import androidx.camera.core.resolutionselector.ResolutionStrategy;
+import androidx.camera.extensions.ExtensionMode;
+import androidx.camera.extensions.ExtensionsManager;
+import androidx.camera.lifecycle.ProcessCameraProvider;
+import androidx.camera.video.FallbackStrategy;
+import androidx.camera.video.MediaStoreOutputOptions;
+import androidx.camera.video.Quality;
+import androidx.camera.video.QualitySelector;
+import androidx.camera.video.Recorder;
+import androidx.camera.video.Recording;
+import androidx.camera.video.VideoCapture;
+import androidx.camera.video.VideoRecordEvent;
+import androidx.camera.view.PreviewView;
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
+
+import com.google.common.util.concurrent.ListenableFuture;
+
+import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+@OptIn(markerClass = ExperimentalCamera2Interop.class)
+public class MainActivity extends AppCompatActivity {
+    private static final int REQ_PERMS = 1001;
+    // Matched to verified TCL T951K ISO range [100, 19200]
+    private static final int[] ISO_STEPS = {0, 100, 160, 200, 400, 800, 1600, 3200, 6400, 12800, 19200};
+    // Matched to verified TCL T951K shutter range [1/10000s, 0.40s]
+    private static final long[] SHUTTER_NS = {
+            0L,
+            100_000L,      // 1/10000s
+            250_000L,      // 1/4000s
+            500_000L,      // 1/2000s
+            1_000_000L,    // 1/1000s
+            2_000_000L,    // 1/500s
+            4_000_000L,    // 1/250s
+            8_000_000L,    // 1/125s
+            16_666_666L,   // 1/60s
+            33_333_333L,   // 1/30s
+            100_000_000L,  // 1/10s
+            400_000_000L   // 0.40s
+    };
+    private static final String[] SHUTTER_LABELS = {
+            "AUTO", "1/10000", "1/4000", "1/2000", "1/1000", "1/500",
+            "1/250", "1/125", "1/60", "1/30", "1/10", "0.4s"
+    };
+    private static final int[] WB_MODES = {
+            CaptureRequest.CONTROL_AWB_MODE_AUTO,
+            CaptureRequest.CONTROL_AWB_MODE_DAYLIGHT,
+            CaptureRequest.CONTROL_AWB_MODE_CLOUDY_DAYLIGHT,
+            CaptureRequest.CONTROL_AWB_MODE_INCANDESCENT,
+            CaptureRequest.CONTROL_AWB_MODE_FLUORESCENT
+    };
+    private static final String[] WB_LABELS = {"AUTO", "DAYLIGHT", "CLOUDY", "TUNGSTEN", "FLUOR"};
+
+    private CameraSettings settings;
+    private ExecutorService ioExecutor;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+
+    private ProcessCameraProvider cameraProvider;
+    private ExtensionsManager extensionsManager;
+    private Camera camera;
+    private ImageCapture imageCapture;
+    private VideoCapture<Recorder> videoCapture;
+    private Recording activeRecording;
+
+    private int lensFacing = CameraSelector.LENS_FACING_BACK;
+    private String currentMode = CameraSettings.MODE_FAST;
+    private int flashMode = ImageCapture.FLASH_MODE_OFF;
+    private boolean torchOn = false;
+
+    private boolean zslSupported = false;
+    private boolean ultraHdrSupported = false;
+    private boolean hdrExtAvail = false;
+    private boolean nightExtAvail = false;
+    private boolean bokehExtAvail = false;
+    private boolean autoExtAvail = false;
+    private float minZoom = 1f;
+    private float maxZoom = 10f;
+    private Range<Integer> isoRange;
+    private Range<Long> expRange;
+    private Range<Integer> evRange;
+    private float evStep = 1f / 3f;
+
+    private int manualIsoIdx = 0;
+    private int manualShutterIdx = 0;
+    private int wbIdx = 0;
+    private int evIndex = 0;
+
+    private long lastShutterMs = 0L;
+    private long lastSaveMs = 0L;
+    private int burstCount = 0;
+    private boolean isBursting = false;
+    private boolean isCountingDown = false;
+    private boolean isMultiCapturing = false;
+    private long recStartElapsed = 0L;
+    private Uri lastSavedUri;
+
+    // Views
+    private PreviewView previewView;
+    private GridOverlayView gridOverlay;
+    private View shutterFlash;
+    private TextView hudText, recTimerText, countdownText;
+    private TextView btnFlash, btnTimer, btnRes, btnHdrFmt, btnCredit, btnProbe, btnSettings, btnSwitchCam;
+    private View btnShutter;
+    private ImageView thumbView;
+    private LinearLayout proPanel;
+    private TextView lblEv, lblIso, lblShutter, btnWb, btnProReset;
+    private SeekBar seekEv, seekIso, seekShutter;
+    private TextView zoom1, zoom2, zoom3, zoom6;
+    private TextView modeFast, modeAction, modeHdr, modeNight, modeRaw, modePro, modeVideo;
+
+    private final Runnable burstRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!isBursting || CameraSettings.MODE_VIDEO.equals(currentMode)) return;
+            burstCount++;
+            capturePhoto(true);
+            mainHandler.postDelayed(this, 180L);
+        }
+    };
+
+    private final Runnable recTimerRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (activeRecording == null) return;
+            long sec = (SystemClock.elapsedRealtime() - recStartElapsed) / 1000L;
+            recTimerText.setText(String.format(Locale.US, "● REC %02d:%02d", sec / 60, sec % 60));
+            mainHandler.postDelayed(this, 500L);
+        }
+    };
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        setContentView(R.layout.activity_main);
+
+        settings = new CameraSettings(this);
+        ioExecutor = Executors.newFixedThreadPool(2);
+
+        bindViews();
+        wireEvents();
+        refreshTopBar();
+        gridOverlay.setShowGrid(settings.isGridEnabled());
+        hudText.setVisibility(settings.isHudEnabled() ? View.VISIBLE : View.GONE);
+
+        if (hasCameraPermission()) {
+            initCameraProvider();
+        } else {
+            ActivityCompat.requestPermissions(this,
+                    new String[]{Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO},
+                    REQ_PERMS);
+        }
+        // Silent GitHub OTA check (only pops up if a newer release tag exists)
+        OtaUpdater.check(this, getAppVersion(), true);
+    }
+
+    private String getAppVersion() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            return "1.4.0";
+        }
+    }
+
+    private void bindViews() {
+        previewView = findViewById(R.id.previewView);
+        gridOverlay = findViewById(R.id.gridOverlay);
+        shutterFlash = findViewById(R.id.shutterFlash);
+        hudText = findViewById(R.id.hudText);
+        recTimerText = findViewById(R.id.recTimerText);
+        countdownText = findViewById(R.id.countdownText);
+
+        btnFlash = findViewById(R.id.btnFlash);
+        btnTimer = findViewById(R.id.btnTimer);
+        btnRes = findViewById(R.id.btnRes);
+        btnHdrFmt = findViewById(R.id.btnHdrFmt);
+        btnCredit = findViewById(R.id.btnCredit);
+        btnProbe = findViewById(R.id.btnProbe);
+        btnSettings = findViewById(R.id.btnSettings);
+        btnShutter = findViewById(R.id.btnShutter);
+        btnSwitchCam = findViewById(R.id.btnSwitchCam);
+        thumbView = findViewById(R.id.thumbView);
+
+        proPanel = findViewById(R.id.proPanel);
+        lblEv = findViewById(R.id.lblEv);
+        lblIso = findViewById(R.id.lblIso);
+        lblShutter = findViewById(R.id.lblShutter);
+        btnWb = findViewById(R.id.btnWb);
+        btnProReset = findViewById(R.id.btnProReset);
+        seekEv = findViewById(R.id.seekEv);
+        seekIso = findViewById(R.id.seekIso);
+        seekShutter = findViewById(R.id.seekShutter);
+
+        zoom1 = findViewById(R.id.zoom1);
+        zoom2 = findViewById(R.id.zoom2);
+        zoom3 = findViewById(R.id.zoom3);
+        zoom6 = findViewById(R.id.zoom6);
+
+        modeFast = findViewById(R.id.modeFast);
+        modeAction = findViewById(R.id.modeAction);
+        modeHdr = findViewById(R.id.modeHdr);
+        modeNight = findViewById(R.id.modeNight);
+        modeRaw = findViewById(R.id.modeRaw);
+        modePro = findViewById(R.id.modePro);
+        modeVideo = findViewById(R.id.modeVideo);
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private void wireEvents() {
+        btnFlash.setOnClickListener(v -> cycleFlash());
+        btnTimer.setOnClickListener(v -> {
+            int t = settings.getTimerSeconds();
+            int next = (t == 0) ? 3 : (t == 3) ? 10 : 0;
+            settings.setTimerSeconds(next);
+            refreshTopBar();
+        });
+        btnRes.setOnClickListener(v -> {
+            int next = settings.getResolutionMode() == CameraSettings.RES_BINNED_12MP
+                    ? CameraSettings.RES_MAX : CameraSettings.RES_BINNED_12MP;
+            settings.setResolutionMode(next);
+            refreshTopBar();
+            bindCamera();
+        });
+        btnHdrFmt.setOnClickListener(v -> {
+            if (!ultraHdrSupported) {
+                Toast.makeText(this, "เครื่องนี้ไม่เปิด Ultra HDR — ใช้โหมด HDR (3-frame EV Bracket) แทนได้เลยครับ", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            int next = settings.getOutputFormat() == CameraSettings.FMT_JPEG
+                    ? CameraSettings.FMT_ULTRA_HDR : CameraSettings.FMT_JPEG;
+            settings.setOutputFormat(next);
+            refreshTopBar();
+            bindCamera();
+        });
+        btnProbe.setOnClickListener(v -> showProbeDialog());
+        btnSettings.setOnClickListener(v -> showSettingsDialog());
+
+        btnSwitchCam.setOnClickListener(v -> {
+            stopRecordingIfActive();
+            lensFacing = (lensFacing == CameraSelector.LENS_FACING_BACK)
+                    ? CameraSelector.LENS_FACING_FRONT : CameraSelector.LENS_FACING_BACK;
+            bindCamera();
+        });
+
+        thumbView.setOnClickListener(v -> {
+            if (lastSavedUri != null) {
+                Intent i = new Intent(Intent.ACTION_VIEW);
+                i.setDataAndType(lastSavedUri, "image/*");
+                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                try {
+                    startActivity(i);
+                } catch (Exception e) {
+                    Toast.makeText(this, "เปิดแกลเลอรีไม่ได้", Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+
+        // Mode strip
+        modeFast.setOnClickListener(v -> switchMode(CameraSettings.MODE_FAST));
+        modeAction.setOnClickListener(v -> switchMode(CameraSettings.MODE_ACTION));
+        modeHdr.setOnClickListener(v -> switchMode(CameraSettings.MODE_HDR));
+        modeNight.setOnClickListener(v -> switchMode(CameraSettings.MODE_NIGHT));
+        modeRaw.setOnClickListener(v -> {
+            stopRecordingIfActive();
+            if (cameraProvider != null) cameraProvider.unbindAll();
+            startActivity(new Intent(this, RawCaptureActivity.class));
+        });
+        modePro.setOnClickListener(v -> switchMode(CameraSettings.MODE_PRO));
+        modeVideo.setOnClickListener(v -> switchMode(CameraSettings.MODE_VIDEO));
+
+        // Zoom quick buttons (verified T951K 1.0x - 6.0x range)
+        zoom1.setOnClickListener(v -> setZoomRatio(1.0f));
+        zoom2.setOnClickListener(v -> setZoomRatio(2.0f));
+        zoom3.setOnClickListener(v -> setZoomRatio(3.0f));
+        zoom6.setOnClickListener(v -> setZoomRatio(6.0f));
+
+        // Shutter tap + long-press burst
+        btnShutter.setOnClickListener(v -> {
+            if (CameraSettings.MODE_VIDEO.equals(currentMode)) {
+                toggleRecording();
+            } else if (!isCountingDown) {
+                int timer = settings.getTimerSeconds();
+                if (timer > 0) startCountdown(timer);
+                else capturePhoto(false);
+            }
+        });
+        btnShutter.setOnLongClickListener(v -> {
+            if (CameraSettings.MODE_VIDEO.equals(currentMode)) return false;
+            isBursting = true;
+            burstCount = 0;
+            mainHandler.post(burstRunnable);
+            return true;
+        });
+        btnShutter.setOnTouchListener((v, e) -> {
+            if (e.getAction() == MotionEvent.ACTION_UP || e.getAction() == MotionEvent.ACTION_CANCEL) {
+                if (isBursting) {
+                    isBursting = false;
+                    mainHandler.removeCallbacks(burstRunnable);
+                    Toast.makeText(this, "Burst: " + burstCount + " ช็อต", Toast.LENGTH_SHORT).show();
+                }
+            }
+            return false;
+        });
+
+        // Pinch-to-zoom + Tap-to-focus
+        ScaleGestureDetector scaleDetector = new ScaleGestureDetector(this,
+                new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                    @Override
+                    public boolean onScale(@NonNull ScaleGestureDetector detector) {
+                        if (camera == null) return false;
+                        ZoomState zs = camera.getCameraInfo().getZoomState().getValue();
+                        float cur = zs != null ? zs.getZoomRatio() : 1f;
+                        setZoomRatio(cur * detector.getScaleFactor());
+                        return true;
+                    }
+                });
+        previewView.setOnTouchListener((v, event) -> {
+            scaleDetector.onTouchEvent(event);
+            if (event.getAction() == MotionEvent.ACTION_UP && !scaleDetector.isInProgress() && camera != null) {
+                gridOverlay.showFocusRing(event.getX(), event.getY());
+                MeteringPoint mp = previewView.getMeteringPointFactory().createPoint(event.getX(), event.getY());
+                FocusMeteringAction action = new FocusMeteringAction.Builder(mp, FocusMeteringAction.FLAG_AF | FocusMeteringAction.FLAG_AE)
+                        .setAutoCancelDuration(3, TimeUnit.SECONDS)
+                        .build();
+                camera.getCameraControl().startFocusAndMetering(action);
+            }
+            return true;
+        });
+
+        // Pro manual controls
+        seekEv.setOnSeekBarChangeListener(new SimpleSeek(() -> {
+            if (evRange != null) {
+                evIndex = evRange.getLower() + seekEv.getProgress();
+                lblEv.setText(String.format(Locale.US, "EV %+.1f", evIndex * evStep));
+                if (camera != null) camera.getCameraControl().setExposureCompensationIndex(evIndex);
+            }
+        }));
+        seekIso.setOnSeekBarChangeListener(new SimpleSeek(() -> {
+            manualIsoIdx = seekIso.getProgress();
+            lblIso.setText(manualIsoIdx == 0 ? "ISO AUTO" : "ISO " + ISO_STEPS[manualIsoIdx]);
+            applyLiveProSettings();
+        }));
+        seekShutter.setOnSeekBarChangeListener(new SimpleSeek(() -> {
+            manualShutterIdx = seekShutter.getProgress();
+            lblShutter.setText("S " + SHUTTER_LABELS[manualShutterIdx]);
+            applyLiveProSettings();
+        }));
+        btnWb.setOnClickListener(v -> {
+            wbIdx = (wbIdx + 1) % WB_MODES.length;
+            btnWb.setText("WB: " + WB_LABELS[wbIdx]);
+            applyLiveProSettings();
+        });
+        btnProReset.setOnClickListener(v -> {
+            manualIsoIdx = 0;
+            manualShutterIdx = 0;
+            wbIdx = 0;
+            evIndex = 0;
+            seekIso.setProgress(0);
+            seekShutter.setProgress(0);
+            if (evRange != null) seekEv.setProgress(-evRange.getLower());
+            lblIso.setText("ISO AUTO");
+            lblShutter.setText("S AUTO");
+            lblEv.setText("EV 0.0");
+            btnWb.setText("WB: AUTO");
+            if (camera != null) camera.getCameraControl().setExposureCompensationIndex(0);
+            applyLiveProSettings();
+        });
+    }
+
+    private boolean hasCameraPermission() {
+        return ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_PERMS && hasCameraPermission()) {
+            initCameraProvider();
+        } else {
+            Toast.makeText(this, "กรุณาอนุญาตสิทธิ์กล้องเพื่อใช้งาน FastCam X", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void initCameraProvider() {
+        ListenableFuture<ProcessCameraProvider> future = ProcessCameraProvider.getInstance(this);
+        future.addListener(() -> {
+            try {
+                cameraProvider = future.get();
+                ListenableFuture<ExtensionsManager> extFuture =
+                        ExtensionsManager.getInstanceAsync(this, cameraProvider);
+                extFuture.addListener(() -> {
+                    try {
+                        extensionsManager = extFuture.get();
+                    } catch (Exception ignored) {
+                    }
+                    bindCamera();
+                }, ContextCompat.getMainExecutor(this));
+            } catch (Exception e) {
+                Toast.makeText(this, "เปิด CameraX ไม่สำเร็จ: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            }
+        }, ContextCompat.getMainExecutor(this));
+    }
+
+    private CameraSelector buildCameraSelector() {
+        CameraSelector base = new CameraSelector.Builder().requireLensFacing(lensFacing).build();
+        if (extensionsManager == null) return base;
+        int extMode = ExtensionMode.NONE;
+        if (CameraSettings.MODE_HDR.equals(currentMode) && extensionsManager.isExtensionAvailable(base, ExtensionMode.HDR)) {
+            extMode = ExtensionMode.HDR;
+        } else if (CameraSettings.MODE_NIGHT.equals(currentMode) && extensionsManager.isExtensionAvailable(base, ExtensionMode.NIGHT)) {
+            extMode = ExtensionMode.NIGHT;
+        }
+        if (extMode != ExtensionMode.NONE) {
+            return extensionsManager.getExtensionEnabledCameraSelector(base, extMode);
+        }
+        return base;
+    }
+
+    private void bindCamera() {
+        if (cameraProvider == null) return;
+        cameraProvider.unbindAll();
+
+        CameraSelector base = new CameraSelector.Builder().requireLensFacing(lensFacing).build();
+        if (extensionsManager != null) {
+            hdrExtAvail = extensionsManager.isExtensionAvailable(base, ExtensionMode.HDR);
+            nightExtAvail = extensionsManager.isExtensionAvailable(base, ExtensionMode.NIGHT);
+            bokehExtAvail = extensionsManager.isExtensionAvailable(base, ExtensionMode.BOKEH);
+            autoExtAvail = extensionsManager.isExtensionAvailable(base, ExtensionMode.AUTO);
+        }
+
+        CameraSelector selector = buildCameraSelector();
+        boolean isVideo = CameraSettings.MODE_VIDEO.equals(currentMode);
+
+        // 4:3 Preview matching sensor readout
+        Preview preview = new Preview.Builder()
+                .setResolutionSelector(new ResolutionSelector.Builder()
+                        .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+                        .build())
+                .build();
+        preview.setSurfaceProvider(previewView.getSurfaceProvider());
+
+        try {
+            if (isVideo) {
+                Quality preferred = settings.isVideo4k() ? Quality.UHD : Quality.FHD;
+                QualitySelector qs = QualitySelector.from(
+                        preferred,
+                        FallbackStrategy.lowerQualityOrHigherThan(Quality.FHD)
+                );
+                Recorder recorder = new Recorder.Builder()
+                        .setQualitySelector(qs)
+                        .setExecutor(ioExecutor)
+                        .build();
+                videoCapture = VideoCapture.withOutput(recorder);
+                imageCapture = null;
+                camera = cameraProvider.bindToLifecycle(this, selector, preview, videoCapture);
+            } else {
+                // Probe capabilities before finalizing ZSL / Ultra HDR
+                Camera tempCam = cameraProvider.bindToLifecycle(this, selector, preview);
+                CameraInfo info = tempCam.getCameraInfo();
+                zslSupported = info.isZslSupported();
+                ImageCaptureCapabilities caps = ImageCapture.getImageCaptureCapabilities(info);
+                Set<Integer> fmts = caps.getSupportedOutputFormats();
+                ultraHdrSupported = Build.VERSION.SDK_INT >= 34 && fmts.contains(ImageCapture.OUTPUT_FORMAT_JPEG_ULTRA_HDR);
+                cameraProvider.unbindAll();
+
+                ResolutionSelector.Builder resBuilder = new ResolutionSelector.Builder()
+                        .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY);
+                if (settings.getResolutionMode() == CameraSettings.RES_BINNED_12MP) {
+                    resBuilder.setResolutionStrategy(new ResolutionStrategy(
+                            new Size(4096, 3072),
+                            ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER
+                    ));
+                } else {
+                    resBuilder.setResolutionStrategy(ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY);
+                }
+
+                // T951K: Back ID 0 has ZSL-Reproc: NO -> always use MINIMIZE_LATENCY for fastest shots
+                // Front ID 1 has ZSL-Reproc: YES -> use ZERO_SHUTTER_LAG when enabled
+                int capMode;
+                if (settings.isZslEnabled() && zslSupported) {
+                    capMode = ImageCapture.CAPTURE_MODE_ZERO_SHUTTER_LAG;
+                } else {
+                    capMode = ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY;
+                }
+
+                ImageCapture.Builder icBuilder = new ImageCapture.Builder()
+                        .setCaptureMode(capMode)
+                        .setFlashMode(flashMode)
+                        .setJpegQuality(settings.getJpegQuality())
+                        .setResolutionSelector(resBuilder.build())
+                        .setIoExecutor(ioExecutor);
+
+                if (Build.VERSION.SDK_INT >= 34
+                        && settings.getOutputFormat() == CameraSettings.FMT_ULTRA_HDR
+                        && ultraHdrSupported) {
+                    icBuilder.setOutputFormat(ImageCapture.OUTPUT_FORMAT_JPEG_ULTRA_HDR);
+                }
+
+                // Apply Camera2Interop ISP speed tuning (when not inside vendor extension)
+                boolean usingExtension = (CameraSettings.MODE_HDR.equals(currentMode) && hdrExtAvail)
+                        || (CameraSettings.MODE_NIGHT.equals(currentMode) && nightExtAvail);
+                if (!usingExtension) {
+                    Camera2Interop.Extender<ImageCapture> ext = new Camera2Interop.Extender<>(icBuilder);
+                    int nrMode = CameraSettings.MODE_ACTION.equals(currentMode)
+                            ? CaptureRequest.NOISE_REDUCTION_MODE_OFF : settings.getNrMode();
+                    int edgeMode = CameraSettings.MODE_ACTION.equals(currentMode)
+                            ? CaptureRequest.EDGE_MODE_OFF : settings.getEdgeMode();
+                    ext.setCaptureRequestOption(CaptureRequest.NOISE_REDUCTION_MODE, nrMode);
+                    ext.setCaptureRequestOption(CaptureRequest.EDGE_MODE, edgeMode);
+                    ext.setCaptureRequestOption(CaptureRequest.CONTROL_SCENE_MODE, CaptureRequest.CONTROL_SCENE_MODE_DISABLED);
+                    if (settings.isOisEnabled()) {
+                        ext.setCaptureRequestOption(
+                                CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE,
+                                CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON
+                        );
+                    }
+                }
+
+                imageCapture = icBuilder.build();
+                videoCapture = null;
+                camera = cameraProvider.bindToLifecycle(this, selector, preview, imageCapture);
+            }
+
+            inspectBoundCamera();
+            refreshTopBar();
+            updateHud("READY");
+        } catch (Exception e) {
+            Toast.makeText(this, "สลับโหมดไม่สำเร็จ: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+            if (!CameraSettings.MODE_FAST.equals(currentMode)) {
+                currentMode = CameraSettings.MODE_FAST;
+                updateModeButtons();
+                bindCamera();
+            }
+        }
+    }
+
+    private void inspectBoundCamera() {
+        if (camera == null) return;
+        CameraInfo info = camera.getCameraInfo();
+        ZoomState zs = info.getZoomState().getValue();
+        if (zs != null) {
+            minZoom = zs.getMinZoomRatio();
+            maxZoom = zs.getMaxZoomRatio();
+        }
+        zoom3.setVisibility(maxZoom >= 2.8f ? View.VISIBLE : View.GONE);
+        zoom6.setVisibility(maxZoom >= 5.5f ? View.VISIBLE : View.GONE);
+
+        ExposureState es = info.getExposureState();
+        if (es.isExposureCompensationSupported()) {
+            evRange = es.getExposureCompensationRange();
+            evStep = es.getExposureCompensationStep().floatValue();
+            seekEv.setMax(evRange.getUpper() - evRange.getLower());
+            seekEv.setProgress(Math.max(0, Math.min(seekEv.getMax(), evIndex - evRange.getLower())));
+        }
+
+        try {
+            Camera2CameraInfo c2 = Camera2CameraInfo.from(info);
+            isoRange = c2.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE);
+            expRange = c2.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE);
+        } catch (Exception ignored) {
+        }
+
+        if (torchOn && camera.getCameraInfo().hasFlashUnit()) {
+            camera.getCameraControl().enableTorch(true);
+        }
+        if (CameraSettings.MODE_PRO.equals(currentMode)) {
+            applyLiveProSettings();
+        } else if (CameraSettings.MODE_ACTION.equals(currentMode)) {
+            applyActionShutterLock();
+        } else {
+            resetAutoExposureControl();
+        }
+    }
+
+    private void applyActionShutterLock() {
+        if (camera == null) return;
+        try {
+            CaptureRequestOptions.Builder b = new CaptureRequestOptions.Builder();
+            b.setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF);
+            long exp = 2_000_000L; // 1/500s freeze motion
+            if (expRange != null) exp = Math.max(expRange.getLower(), Math.min(expRange.getUpper(), exp));
+            int iso = 800; // bright indoor/outdoor balanced default; user can switch to PRO for fine tuning
+            if (isoRange != null) iso = Math.max(isoRange.getLower(), Math.min(isoRange.getUpper(), iso));
+            b.setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, exp);
+            b.setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY, iso);
+            b.setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_AUTO);
+            Camera2CameraControl.from(camera.getCameraControl()).setCaptureRequestOptions(b.build());
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void resetAutoExposureControl() {
+        if (camera == null) return;
+        try {
+            CaptureRequestOptions.Builder b = new CaptureRequestOptions.Builder();
+            b.setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON);
+            b.setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_AUTO);
+            Camera2CameraControl.from(camera.getCameraControl()).setCaptureRequestOptions(b.build());
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void applyLiveProSettings() {
+        if (camera == null) return;
+        try {
+            CaptureRequestOptions.Builder b = new CaptureRequestOptions.Builder();
+            b.setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, WB_MODES[wbIdx]);
+            boolean manualExposure = (manualIsoIdx > 0 || manualShutterIdx > 0);
+            if (manualExposure) {
+                b.setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF);
+                int iso = manualIsoIdx > 0 ? ISO_STEPS[manualIsoIdx] : 200;
+                if (isoRange != null) iso = Math.max(isoRange.getLower(), Math.min(isoRange.getUpper(), iso));
+                long exp = manualShutterIdx > 0 ? SHUTTER_NS[manualShutterIdx] : 8_000_000L;
+                if (expRange != null) exp = Math.max(expRange.getLower(), Math.min(expRange.getUpper(), exp));
+                b.setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY, iso);
+                b.setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, exp);
+            } else {
+                b.setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON);
+            }
+            Camera2CameraControl.from(camera.getCameraControl()).setCaptureRequestOptions(b.build());
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void switchMode(String newMode) {
+        if (currentMode.equals(newMode)) return;
+        stopRecordingIfActive();
+        currentMode = newMode;
+        updateModeButtons();
+        proPanel.setVisibility(CameraSettings.MODE_PRO.equals(newMode) ? View.VISIBLE : View.GONE);
+        btnShutter.setBackgroundResource(
+                CameraSettings.MODE_VIDEO.equals(newMode) ? R.drawable.bg_shutter_video : R.drawable.bg_shutter_photo
+        );
+        if (CameraSettings.MODE_HDR.equals(newMode) && !hdrExtAvail) {
+            Toast.makeText(this, "In-App HDR Fusion: ถ่าย 3 เฟรม ±" + settings.getHdrEvStep() + " EV แล้วรวมภาพอัตโนมัติ", Toast.LENGTH_SHORT).show();
+        } else if (CameraSettings.MODE_NIGHT.equals(newMode) && !nightExtAvail) {
+            Toast.makeText(this, "In-App Night Stack: รวม " + settings.getNightFrames() + " เฟรม + OIS ลด noise", Toast.LENGTH_SHORT).show();
+        } else if (CameraSettings.MODE_ACTION.equals(newMode)) {
+            Toast.makeText(this, "ACTION: ล็อกชัตเตอร์ไว 1/500s + ปิด NR/Edge", Toast.LENGTH_SHORT).show();
+        }
+        bindCamera();
+    }
+
+    private void updateModeButtons() {
+        TextView[] all = {modeFast, modeAction, modeHdr, modeNight, modePro, modeVideo};
+        String[] keys = {CameraSettings.MODE_FAST, CameraSettings.MODE_ACTION, CameraSettings.MODE_HDR,
+                CameraSettings.MODE_NIGHT, CameraSettings.MODE_PRO, CameraSettings.MODE_VIDEO};
+        for (int i = 0; i < all.length; i++) {
+            boolean active = currentMode.equals(keys[i]);
+            if (active && CameraSettings.MODE_HDR.equals(keys[i])) {
+                all[i].setBackgroundResource(R.drawable.bg_pill_hdr);
+                all[i].setTextColor(0xFF000000);
+            } else if (active) {
+                all[i].setBackgroundResource(R.drawable.bg_pill_active);
+                all[i].setTextColor(0xFFFFFFFF);
+            } else {
+                all[i].setBackgroundResource(R.drawable.bg_pill);
+                int txtCol = CameraSettings.MODE_HDR.equals(keys[i]) ? 0xFFFBBF24
+                        : CameraSettings.MODE_ACTION.equals(keys[i]) ? 0xFF22C55E : 0xFFFFFFFF;
+                all[i].setTextColor(txtCol);
+            }
+        }
+    }
+
+    private void setZoomRatio(float target) {
+        if (camera == null) return;
+        float clamped = Math.max(minZoom, Math.min(maxZoom, target));
+        camera.getCameraControl().setZoomRatio(clamped);
+        TextView[] pills = {zoom1, zoom2, zoom3, zoom6};
+        float[] vals = {1.0f, 2.0f, 3.0f, 6.0f};
+        for (int i = 0; i < pills.length; i++) {
+            boolean match = Math.abs(clamped - vals[i]) < 0.35f;
+            pills[i].setBackgroundResource(match ? R.drawable.bg_pill_active : 0);
+            pills[i].setTextColor(match ? 0xFFFFFFFF : 0xB3C0C8D4);
+        }
+    }
+
+    private void cycleFlash() {
+        if (torchOn) {
+            torchOn = false;
+            flashMode = ImageCapture.FLASH_MODE_OFF;
+            if (camera != null) camera.getCameraControl().enableTorch(false);
+        } else if (flashMode == ImageCapture.FLASH_MODE_OFF) {
+            flashMode = ImageCapture.FLASH_MODE_AUTO;
+        } else if (flashMode == ImageCapture.FLASH_MODE_AUTO) {
+            flashMode = ImageCapture.FLASH_MODE_ON;
+        } else {
+            torchOn = true;
+            if (camera != null && camera.getCameraInfo().hasFlashUnit()) {
+                camera.getCameraControl().enableTorch(true);
+            }
+        }
+        if (imageCapture != null) imageCapture.setFlashMode(flashMode);
+        refreshTopBar();
+    }
+
+    private void refreshTopBar() {
+        if (torchOn) btnFlash.setText("🔦 TORCH");
+        else if (flashMode == ImageCapture.FLASH_MODE_AUTO) btnFlash.setText("⚡ AUTO");
+        else if (flashMode == ImageCapture.FLASH_MODE_ON) btnFlash.setText("⚡ ON");
+        else btnFlash.setText("⚡ OFF");
+
+        btnTimer.setText("⏱ " + settings.getTimerSeconds() + "s");
+        boolean isBack = (lensFacing == CameraSelector.LENS_FACING_BACK);
+        if (settings.getResolutionMode() == CameraSettings.RES_BINNED_12MP) {
+            btnRes.setText(isBack ? "9.4M" : "6.0M");
+            btnRes.setTextColor(0xFF4F8CFF);
+        } else {
+            btnRes.setText(isBack ? "12.6M" : "8.0M");
+            btnRes.setTextColor(0xFFFBBF24);
+        }
+        if (settings.getOutputFormat() == CameraSettings.FMT_ULTRA_HDR && ultraHdrSupported) {
+            btnHdrFmt.setText("U-HDR");
+            btnHdrFmt.setTextColor(0xFFFBBF24);
+        } else {
+            btnHdrFmt.setText("JPEG " + settings.getJpegQuality());
+            btnHdrFmt.setTextColor(0xFFFFFFFF);
+        }
+    }
+
+    private void startCountdown(int seconds) {
+        isCountingDown = true;
+        countdownText.setVisibility(View.VISIBLE);
+        final int[] left = {seconds};
+        Runnable tick = new Runnable() {
+            @Override
+            public void run() {
+                if (left[0] <= 0) {
+                    countdownText.setVisibility(View.GONE);
+                    isCountingDown = false;
+                    capturePhoto(false);
+                    return;
+                }
+                countdownText.setText(String.valueOf(left[0]));
+                left[0]--;
+                mainHandler.postDelayed(this, 1000L);
+            }
+        };
+        tick.run();
+    }
+
+    private void triggerShutterFeedback() {
+        if (settings.isHapticEnabled()) {
+            btnShutter.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+            Vibrator vib = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+            if (vib != null && Build.VERSION.SDK_INT >= 26) {
+                vib.vibrate(VibrationEffect.createOneShot(18, VibrationEffect.DEFAULT_AMPLITUDE));
+            }
+        }
+        shutterFlash.setVisibility(View.VISIBLE);
+        shutterFlash.setAlpha(0.65f);
+        shutterFlash.animate().alpha(0f).setDuration(110L).withEndAction(() -> shutterFlash.setVisibility(View.GONE)).start();
+    }
+
+    private void capturePhoto(boolean isBurst) {
+        if (imageCapture == null) return;
+        if (!isBurst && !isMultiCapturing) {
+            if (CameraSettings.MODE_HDR.equals(currentMode) && !hdrExtAvail) {
+                captureHdrBracket();
+                return;
+            }
+            if (CameraSettings.MODE_NIGHT.equals(currentMode) && !nightExtAvail) {
+                captureNightStack();
+                return;
+            }
+        }
+        triggerShutterFeedback();
+
+        final long tStart = SystemClock.elapsedRealtime();
+        String name = new SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(System.currentTimeMillis());
+        ContentValues cv = new ContentValues();
+        cv.put(MediaStore.MediaColumns.DISPLAY_NAME, "FCX_" + name + ".jpg");
+        cv.put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg");
+        cv.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DCIM + "/FastCamX");
+
+        ImageCapture.OutputFileOptions opts = new ImageCapture.OutputFileOptions.Builder(
+                getContentResolver(),
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                cv
+        ).build();
+
+        imageCapture.takePicture(opts, ioExecutor, new ImageCapture.OnImageSavedCallback() {
+            @Override
+            public void onCaptureStarted() {
+                lastShutterMs = SystemClock.elapsedRealtime() - tStart;
+            }
+
+            @Override
+            public void onImageSaved(@NonNull ImageCapture.OutputFileResults results) {
+                long totalMs = SystemClock.elapsedRealtime() - tStart;
+                lastSaveMs = Math.max(0, totalMs - lastShutterMs);
+                Uri uri = results.getSavedUri();
+                runOnUiThread(() -> {
+                    if (uri != null) {
+                        lastSavedUri = uri;
+                        thumbView.setImageURI(null);
+                        thumbView.setImageURI(uri);
+                    }
+                    updateHud(isBurst ? ("BURST #" + burstCount) : "SAVED");
+                });
+            }
+
+            @Override
+            public void onError(@NonNull ImageCaptureException exc) {
+                runOnUiThread(() ->
+                        Toast.makeText(MainActivity.this, "ถ่ายไม่สำเร็จ: " + exc.getMessage(), Toast.LENGTH_SHORT).show()
+                );
+            }
+        });
+    }
+
+    private void captureHdrBracket() {
+        if (camera == null || imageCapture == null || isMultiCapturing) return;
+        isMultiCapturing = true;
+        triggerShutterFeedback();
+        final long tStart = SystemClock.elapsedRealtime();
+        final int step = Math.max(2, Math.min(12, settings.getHdrEvStep()));
+        final int lo = evRange != null ? Math.max(evRange.getLower(), -step) : -step;
+        final int hi = evRange != null ? Math.min(evRange.getUpper(), step) : step;
+        final int[] evSeq = {lo, 0, hi};
+        final List<Bitmap> frames = new ArrayList<>();
+
+        updateHud("HDR 0/3");
+        captureBracketStep(evSeq, 0, frames, tStart, () -> {
+            if (camera != null) camera.getCameraControl().setExposureCompensationIndex(evIndex);
+            lastShutterMs = SystemClock.elapsedRealtime() - tStart;
+            runOnUiThread(() -> updateHud("FUSING HDR..."));
+            ioExecutor.execute(() -> {
+                long tFuse = SystemClock.elapsedRealtime();
+                Bitmap fused = HdrProcessor.fuseHdr(frames, settings.getHdrStrength());
+                for (Bitmap b : frames) {
+                    if (b != fused && !b.isRecycled()) b.recycle();
+                }
+                if (fused != null) {
+                    String name = "FCX_HDR_" + new SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(System.currentTimeMillis()) + ".jpg";
+                    Uri uri = saveBitmapToGallery(fused, name);
+                    fused.recycle();
+                    lastSaveMs = SystemClock.elapsedRealtime() - tFuse;
+                    runOnUiThread(() -> {
+                        if (uri != null) {
+                            lastSavedUri = uri;
+                            thumbView.setImageURI(null);
+                            thumbView.setImageURI(uri);
+                        }
+                        isMultiCapturing = false;
+                        updateHud("HDR OK");
+                    });
+                } else {
+                    runOnUiThread(() -> {
+                        isMultiCapturing = false;
+                        updateHud("HDR FAIL");
+                    });
+                }
+            });
+        });
+    }
+
+    private void captureBracketStep(int[] evSeq, int idx, List<Bitmap> frames, long tStart, Runnable onAllDone) {
+        if (idx >= evSeq.length || camera == null || imageCapture == null) {
+            onAllDone.run();
+            return;
+        }
+        camera.getCameraControl().setExposureCompensationIndex(evSeq[idx]);
+        // Brief settle for MT6878 AE pipeline before firing frame
+        mainHandler.postDelayed(() -> {
+            if (imageCapture == null) {
+                isMultiCapturing = false;
+                return;
+            }
+            imageCapture.takePicture(ioExecutor, new ImageCapture.OnImageCapturedCallback() {
+                @Override
+                public void onCaptureSuccess(@NonNull ImageProxy image) {
+                    Bitmap bmp = imageProxyToBitmap(image);
+                    image.close();
+                    if (bmp != null) frames.add(bmp);
+                    runOnUiThread(() -> {
+                        updateHud("HDR " + (idx + 1) + "/" + evSeq.length);
+                        captureBracketStep(evSeq, idx + 1, frames, tStart, onAllDone);
+                    });
+                }
+
+                @Override
+                public void onError(@NonNull ImageCaptureException exc) {
+                    runOnUiThread(() -> {
+                        if (camera != null) camera.getCameraControl().setExposureCompensationIndex(evIndex);
+                        isMultiCapturing = false;
+                        updateHud("HDR ERR");
+                        Toast.makeText(MainActivity.this, "HDR ไม่สำเร็จ: " + exc.getMessage(), Toast.LENGTH_SHORT).show();
+                    });
+                }
+            });
+        }, 120L);
+    }
+
+    private void captureNightStack() {
+        if (camera == null || imageCapture == null || isMultiCapturing) return;
+        isMultiCapturing = true;
+        triggerShutterFeedback();
+        final long tStart = SystemClock.elapsedRealtime();
+        final int total = Math.max(2, Math.min(4, settings.getNightFrames()));
+        final List<Bitmap> frames = new ArrayList<>();
+
+        updateHud("NIGHT 0/" + total);
+        captureNightStep(0, total, frames, () -> {
+            lastShutterMs = SystemClock.elapsedRealtime() - tStart;
+            runOnUiThread(() -> updateHud("STACKING..."));
+            ioExecutor.execute(() -> {
+                long tStack = SystemClock.elapsedRealtime();
+                Bitmap stacked = HdrProcessor.stackNight(frames, settings.isNightLiftEnabled());
+                for (Bitmap b : frames) {
+                    if (b != stacked && !b.isRecycled()) b.recycle();
+                }
+                if (stacked != null) {
+                    String name = "FCX_NIGHT_" + new SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(System.currentTimeMillis()) + ".jpg";
+                    Uri uri = saveBitmapToGallery(stacked, name);
+                    stacked.recycle();
+                    lastSaveMs = SystemClock.elapsedRealtime() - tStack;
+                    runOnUiThread(() -> {
+                        if (uri != null) {
+                            lastSavedUri = uri;
+                            thumbView.setImageURI(null);
+                            thumbView.setImageURI(uri);
+                        }
+                        isMultiCapturing = false;
+                        updateHud("NIGHT OK");
+                    });
+                } else {
+                    runOnUiThread(() -> {
+                        isMultiCapturing = false;
+                        updateHud("NIGHT FAIL");
+                    });
+                }
+            });
+        });
+    }
+
+    private void captureNightStep(int idx, int total, List<Bitmap> frames, Runnable onAllDone) {
+        if (idx >= total || imageCapture == null) {
+            onAllDone.run();
+            return;
+        }
+        imageCapture.takePicture(ioExecutor, new ImageCapture.OnImageCapturedCallback() {
+            @Override
+            public void onCaptureSuccess(@NonNull ImageProxy image) {
+                Bitmap bmp = imageProxyToBitmap(image);
+                image.close();
+                if (bmp != null) frames.add(bmp);
+                runOnUiThread(() -> {
+                    updateHud("NIGHT " + (idx + 1) + "/" + total);
+                    captureNightStep(idx + 1, total, frames, onAllDone);
+                });
+            }
+
+            @Override
+            public void onError(@NonNull ImageCaptureException exc) {
+                runOnUiThread(() -> {
+                    isMultiCapturing = false;
+                    updateHud("NIGHT ERR");
+                    Toast.makeText(MainActivity.this, "Night ไม่สำเร็จ: " + exc.getMessage(), Toast.LENGTH_SHORT).show();
+                });
+            }
+        });
+    }
+
+    private Bitmap imageProxyToBitmap(ImageProxy image) {
+        try {
+            ByteBuffer buffer = image.getPlanes()[0].getBuffer();
+            byte[] bytes = new byte[buffer.remaining()];
+            buffer.get(bytes);
+            Bitmap raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+            if (raw == null) return null;
+            int rot = image.getImageInfo().getRotationDegrees();
+            if (rot == 0) return raw;
+            Matrix m = new Matrix();
+            m.postRotate(rot);
+            Bitmap rotated = Bitmap.createBitmap(raw, 0, 0, raw.getWidth(), raw.getHeight(), m, true);
+            if (rotated != raw) raw.recycle();
+            return rotated;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private Uri saveBitmapToGallery(Bitmap bmp, String filename) {
+        ContentValues cv = new ContentValues();
+        cv.put(MediaStore.MediaColumns.DISPLAY_NAME, filename);
+        cv.put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg");
+        cv.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DCIM + "/FastCamX");
+        Uri uri = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv);
+        if (uri == null) return null;
+        try (OutputStream os = getContentResolver().openOutputStream(uri)) {
+            if (os != null) {
+                bmp.compress(Bitmap.CompressFormat.JPEG, settings.getJpegQuality(), os);
+            }
+            return uri;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private void toggleRecording() {
+        if (activeRecording != null) {
+            stopRecordingIfActive();
+            return;
+        }
+        if (videoCapture == null) return;
+        String name = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(System.currentTimeMillis());
+        ContentValues cv = new ContentValues();
+        cv.put(MediaStore.MediaColumns.DISPLAY_NAME, "FCX_VID_" + name);
+        cv.put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4");
+        cv.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DCIM + "/FastCamX");
+
+        MediaStoreOutputOptions out = new MediaStoreOutputOptions.Builder(
+                getContentResolver(), MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        ).setContentValues(cv).build();
+
+        var pending = videoCapture.getOutput().prepareRecording(this, out);
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            pending = pending.withAudioEnabled();
+        }
+        activeRecording = pending.start(ContextCompat.getMainExecutor(this), event -> {
+            if (event instanceof VideoRecordEvent.Start) {
+                recStartElapsed = SystemClock.elapsedRealtime();
+                recTimerText.setVisibility(View.VISIBLE);
+                btnShutter.setBackgroundResource(R.drawable.bg_shutter_recording);
+                mainHandler.post(recTimerRunnable);
+            } else if (event instanceof VideoRecordEvent.Finalize) {
+                VideoRecordEvent.Finalize fin = (VideoRecordEvent.Finalize) event;
+                recTimerText.setVisibility(View.GONE);
+                btnShutter.setBackgroundResource(R.drawable.bg_shutter_video);
+                mainHandler.removeCallbacks(recTimerRunnable);
+                activeRecording = null;
+                if (!fin.hasError()) {
+                    Toast.makeText(this, "บันทึกวิดีโอแล้ว: DCIM/FastCamX", Toast.LENGTH_SHORT).show();
+                } else {
+                    Toast.makeText(this, "วิดีโอขัดข้อง: " + fin.getError(), Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+    }
+
+    private void stopRecordingIfActive() {
+        if (activeRecording != null) {
+            activeRecording.stop();
+            activeRecording = null;
+        }
+    }
+
+    private void updateHud(String tag) {
+        if (!settings.isHudEnabled()) {
+            hudText.setVisibility(View.GONE);
+            return;
+        }
+        hudText.setVisibility(View.VISIBLE);
+        String pipe = (settings.isZslEnabled() && zslSupported) ? "ZSL" : "FAST";
+        String res = settings.getResolutionMode() == CameraSettings.RES_BINNED_12MP ? "12MP" : "MAX";
+        String timing = lastShutterMs > 0
+                ? String.format(Locale.US, " | %dms + %dms", lastShutterMs, lastSaveMs)
+                : "";
+        hudText.setText(currentMode + " • " + pipe + " • " + res + timing + " [" + tag + "]");
+    }
+
+    private void showSettingsDialog() {
+        String[] items = {
+                "Zero-Shutter-Lag (ZSL หน้ากล้องที่รองรับ): " + (settings.isZslEnabled() ? "ON" : "OFF"),
+                "Noise Reduction: " + settings.getNrLabel(),
+                "Edge Sharpen: " + settings.getEdgeLabel(),
+                "OIS กันสั่นเลนส์: " + (settings.isOisEnabled() ? "ON" : "OFF"),
+                "HDR EV Bracket: ±" + settings.getHdrEvStep() + " (3 เฟรม)",
+                "HDR Fusion Strength: " + Math.round(settings.getHdrStrength() * 100) + "%",
+                "Night Stack Frames: " + settings.getNightFrames() + " เฟรม",
+                "Night Shadow Lift: " + (settings.isNightLiftEnabled() ? "ON" : "OFF"),
+                "JPEG Quality: " + settings.getJpegQuality() + "%",
+                "Video Resolution: " + (settings.isVideo4k() ? "4K UHD" : "1080p FHD"),
+                "เส้นตาราง Rule-of-Thirds: " + (settings.isGridEnabled() ? "ON" : "OFF"),
+                "แสดงแถบความเร็ว HUD: " + (settings.isHudEnabled() ? "ON" : "OFF"),
+                "ปุ่มลด/เพิ่มเสียงถ่ายภาพ: " + (settings.isVolumeShutterEnabled() ? "ON" : "OFF"),
+                "สั่นตอนกดชัตเตอร์ (Haptic): " + (settings.isHapticEnabled() ? "ON" : "OFF"),
+                "🔄 เช็กอัปเดต (GitHub OTA) — v" + getAppVersion(),
+                "✨ อยากรูปสวย? เปิด Maewmao Photo Enhancer",
+        };
+        new AlertDialog.Builder(this)
+                .setTitle("ตั้งค่า Ultra 60 Fastcam v" + getAppVersion() + " (TCL T951K)")
+                .setItems(items, (d, which) -> {
+                    switch (which) {
+                        case 0: settings.setZslEnabled(!settings.isZslEnabled()); bindCamera(); break;
+                        case 1: {
+                            int m = settings.getNrMode();
+                            settings.setNrMode(m == CameraSettings.NR_FAST ? CameraSettings.NR_OFF
+                                    : m == CameraSettings.NR_OFF ? CameraSettings.NR_HIGH : CameraSettings.NR_FAST);
+                            bindCamera();
+                            break;
+                        }
+                        case 2: {
+                            int m = settings.getEdgeMode();
+                            settings.setEdgeMode(m == CameraSettings.EDGE_FAST ? CameraSettings.EDGE_OFF
+                                    : m == CameraSettings.EDGE_OFF ? CameraSettings.EDGE_HIGH : CameraSettings.EDGE_FAST);
+                            bindCamera();
+                            break;
+                        }
+                        case 3: settings.setOisEnabled(!settings.isOisEnabled()); bindCamera(); break;
+                        case 4: {
+                            int e = settings.getHdrEvStep();
+                            settings.setHdrEvStep(e == 6 ? 8 : e == 8 ? 4 : 6);
+                            break;
+                        }
+                        case 5: {
+                            float s = settings.getHdrStrength();
+                            settings.setHdrStrength(s < 0.7f ? 0.80f : s < 0.9f ? 1.0f : 0.60f);
+                            break;
+                        }
+                        case 6: settings.setNightFrames(settings.getNightFrames() == 3 ? 4 : 3); break;
+                        case 7: settings.setNightLiftEnabled(!settings.isNightLiftEnabled()); break;
+                        case 8: {
+                            int q = settings.getJpegQuality();
+                            settings.setJpegQuality(q == 90 ? 95 : q == 95 ? 85 : 90);
+                            refreshTopBar();
+                            bindCamera();
+                            break;
+                        }
+                        case 9: settings.setVideo4k(!settings.isVideo4k()); if (CameraSettings.MODE_VIDEO.equals(currentMode)) bindCamera(); break;
+                        case 10: settings.setGridEnabled(!settings.isGridEnabled()); gridOverlay.setShowGrid(settings.isGridEnabled()); break;
+                        case 11: settings.setHudEnabled(!settings.isHudEnabled()); updateHud("HUD"); break;
+                        case 12: settings.setVolumeShutterEnabled(!settings.isVolumeShutterEnabled()); break;
+                        case 13: settings.setHapticEnabled(!settings.isHapticEnabled()); break;
+                        case 14: {
+                            Toast.makeText(this, "กำลังเช็กอัปเดตจาก GitHub...", Toast.LENGTH_SHORT).show();
+                            OtaUpdater.check(this, getAppVersion(), false);
+                            return;
+                        }
+                        case 15: {
+                            OtaUpdater.openUrl(this, OtaUpdater.ENHANCER_URL);
+                            return;
+                        }
+                    }
+                    showSettingsDialog();
+                })
+                .setPositiveButton("ปิด", null)
+                .show();
+    }
+
+    private void showProbeDialog() {
+        String report = Camera2Probe.buildReport(
+                this, zslSupported, hdrExtAvail, nightExtAvail, bokehExtAvail, autoExtAvail,
+                ultraHdrSupported, minZoom, maxZoom, lastShutterMs, lastSaveMs
+        );
+        ScrollView sv = new ScrollView(this);
+        TextView tv = new TextView(this);
+        tv.setText(report);
+        tv.setTextSize(11f);
+        tv.setTypeface(android.graphics.Typeface.MONOSPACE);
+        tv.setPadding(36, 28, 36, 28);
+        tv.setTextColor(0xFFEEF1F6);
+        sv.addView(tv);
+
+        new AlertDialog.Builder(this)
+                .setTitle("Camera2 API Probe")
+                .setView(sv)
+                .setPositiveButton("คัดลอกรายงาน", (d, w) -> {
+                    ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm != null) {
+                        cm.setPrimaryClip(ClipData.newPlainText("Camera2 Probe", report));
+                        Toast.makeText(this, "คัดลอกรายงานแล้ว", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton("ปิด", null)
+                .show();
+    }
+
+    private void showCreditDialog() {
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+        layout.setPadding(48, 36, 48, 24);
+
+        ImageView cat = new ImageView(this);
+        cat.setImageResource(R.drawable.maewmao_credit);
+        cat.setAdjustViewBounds(true);
+        cat.setMaxHeight(420);
+        LinearLayout.LayoutParams imgLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        imgLp.bottomMargin = 28;
+        cat.setLayoutParams(imgLp);
+        layout.addView(cat);
+
+        TextView msg = new TextView(this);
+        msg.setText("แก้ช้า แก้แลค ถ่ายไวทันใจ!\nอยากรูปสวยจัดเต็ม เรามี Maewmao Photo Enhancer\n\nไม่ต้องการคำขอบคุณใดๆ ขอแค่ติดตามเพจ\n“แมวเมาเล่าเรื่อง” ก็เป็นพระคุณยิ่งแล้วครับ 🐾");
+        msg.setTextSize(14f);
+        msg.setTextColor(0xFFEEF1F6);
+        msg.setGravity(android.view.Gravity.CENTER);
+        layout.addView(msg);
+
+        new AlertDialog.Builder(this)
+                .setTitle("🐱 เครดิตผู้สร้าง — Ultra 60 Fastcam v" + getAppVersion())
+                .setView(layout)
+                .setPositiveButton("👉 ติดตามเพจ แมวเมาเล่าเรื่อง", (d, w) ->
+                        OtaUpdater.openUrl(this, "https://www.facebook.com/maewmaolao"))
+                .setNeutralButton("✨ Photo Enhancer", (d, w) ->
+                        OtaUpdater.openUrl(this, OtaUpdater.ENHANCER_URL))
+                .setNegativeButton("ปิด", null)
+                .show();
+    }
+
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (settings.isVolumeShutterEnabled()
+                && (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == KeyEvent.KEYCODE_VOLUME_UP)) {
+            if (event.getRepeatCount() == 0) {
+                if (CameraSettings.MODE_VIDEO.equals(currentMode)) toggleRecording();
+                else capturePhoto(false);
+            }
+            return true;
+        }
+        return super.onKeyDown(keyCode, event);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (cameraProvider != null && hasCameraPermission()) {
+            bindCamera();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        mainHandler.removeCallbacksAndMessages(null);
+        stopRecordingIfActive();
+        if (ioExecutor != null) ioExecutor.shutdown();
+    }
+
+    private static class SimpleSeek implements SeekBar.OnSeekBarChangeListener {
+        private final Runnable onChange;
+        SimpleSeek(Runnable r) { this.onChange = r; }
+        @Override public void onProgressChanged(SeekBar sb, int p, boolean fromUser) { if (fromUser) onChange.run(); }
+        @Override public void onStartTrackingTouch(SeekBar sb) {}
+        @Override public void onStopTrackingTouch(SeekBar sb) {}
+    }
+}

@@ -328,7 +328,7 @@ public class MainActivity extends AppCompatActivity {
         try {
             return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception e) {
-            return "1.8.1";
+            return "1.8.2";
         }
     }
 
@@ -662,12 +662,19 @@ public class MainActivity extends AppCompatActivity {
         previewView.setOnTouchListener((v, event) -> {
             scaleDetector.onTouchEvent(event);
             if (event.getAction() == MotionEvent.ACTION_UP && !scaleDetector.isInProgress() && camera != null) {
+                if (CameraSettings.MODE_LONG.equals(currentMode)) {
+                    Toast.makeText(this, Lang.t("LONG⭐ ล็อกโฟกัส ∞ อยู่ครับ", "LONG⭐ focus locked at ∞"), Toast.LENGTH_SHORT).show();
+                    return true;
+                }
                 gridOverlay.showFocusRing(event.getX(), event.getY());
                 MeteringPoint mp = previewView.getMeteringPointFactory().createPoint(event.getX(), event.getY());
-                FocusMeteringAction action = new FocusMeteringAction.Builder(mp, FocusMeteringAction.FLAG_AF | FocusMeteringAction.FLAG_AE)
-                        .setAutoCancelDuration(3, TimeUnit.SECONDS)
-                        .build();
-                camera.getCameraControl().startFocusAndMetering(action);
+                FocusMeteringAction.Builder fmb = new FocusMeteringAction.Builder(mp, FocusMeteringAction.FLAG_AF | FocusMeteringAction.FLAG_AE);
+                if (settings.isAfHoldEnabled()) {
+                    fmb.disableAutoCancel();
+                } else {
+                    fmb.setAutoCancelDuration(8, TimeUnit.SECONDS);
+                }
+                camera.getCameraControl().startFocusAndMetering(fmb.build());
             }
             return true;
         });
@@ -846,10 +853,12 @@ public class MainActivity extends AppCompatActivity {
                     resBuilder.setResolutionStrategy(ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY);
                 }
 
-                // T951K: Back ID 0 has ZSL-Reproc: NO -> always use MINIMIZE_LATENCY for fastest shots
+                // T951K: Back ID 0 has ZSL-Reproc: NO -> use MINIMIZE_LATENCY for speed, or MAXIMIZE_QUALITY when MAX DETAIL is ON
                 // Front ID 1 has ZSL-Reproc: YES -> use ZERO_SHUTTER_LAG when enabled
                 int capMode;
-                if (settings.isZslEnabled() && zslSupported) {
+                if (settings.isMaxDetailMode() && !CameraSettings.MODE_ACTION.equals(currentMode)) {
+                    capMode = ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY;
+                } else if (settings.isZslEnabled() && zslSupported) {
                     capMode = ImageCapture.CAPTURE_MODE_ZERO_SHUTTER_LAG;
                 } else {
                     capMode = ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY;
@@ -868,18 +877,33 @@ public class MainActivity extends AppCompatActivity {
                     icBuilder.setOutputFormat(ImageCapture.OUTPUT_FORMAT_JPEG_ULTRA_HDR);
                 }
 
-                // Apply Camera2Interop ISP speed tuning (when not inside vendor extension)
+                // Apply Camera2Interop ISP speed + stock-matched detail-preserving keys (when not inside vendor extension)
                 boolean usingExtension = (CameraSettings.MODE_HDR.equals(currentMode) && hdrExtAvail)
                         || (CameraSettings.MODE_NIGHT.equals(currentMode) && nightExtAvail);
                 if (!usingExtension) {
                     Camera2Interop.Extender<ImageCapture> ext = new Camera2Interop.Extender<>(icBuilder);
+                    boolean maxDet = settings.isMaxDetailMode() && !CameraSettings.MODE_ACTION.equals(currentMode);
                     int nrMode = CameraSettings.MODE_ACTION.equals(currentMode)
-                            ? CaptureRequest.NOISE_REDUCTION_MODE_OFF : settings.getNrMode();
+                            ? CaptureRequest.NOISE_REDUCTION_MODE_OFF
+                            : (maxDet ? CaptureRequest.NOISE_REDUCTION_MODE_HIGH_QUALITY : settings.getNrMode());
                     int edgeMode = CameraSettings.MODE_ACTION.equals(currentMode)
-                            ? CaptureRequest.EDGE_MODE_OFF : settings.getEdgeMode();
+                            ? CaptureRequest.EDGE_MODE_OFF
+                            : (maxDet ? CaptureRequest.EDGE_MODE_HIGH_QUALITY : settings.getEdgeMode());
                     ext.setCaptureRequestOption(CaptureRequest.NOISE_REDUCTION_MODE, nrMode);
                     ext.setCaptureRequestOption(CaptureRequest.EDGE_MODE, edgeMode);
                     ext.setCaptureRequestOption(CaptureRequest.CONTROL_SCENE_MODE, CaptureRequest.CONTROL_SCENE_MODE_DISABLED);
+
+                    // From com.tcl.camera LEVEL_3 pipeline: preserve color/lens detail & remove hot pixels/fringing
+                    if (!CameraSettings.MODE_ACTION.equals(currentMode)) {
+                        ext.setCaptureRequestOption(CaptureRequest.COLOR_CORRECTION_ABERRATION_MODE, CaptureRequest.COLOR_CORRECTION_ABERRATION_MODE_HIGH_QUALITY);
+                        ext.setCaptureRequestOption(CaptureRequest.HOT_PIXEL_MODE, CaptureRequest.HOT_PIXEL_MODE_HIGH_QUALITY);
+                        if (maxDet) {
+                            ext.setCaptureRequestOption(CaptureRequest.COLOR_CORRECTION_MODE, CaptureRequest.COLOR_CORRECTION_MODE_HIGH_QUALITY);
+                            ext.setCaptureRequestOption(CaptureRequest.SHADING_MODE, CaptureRequest.SHADING_MODE_HIGH_QUALITY);
+                            ext.setCaptureRequestOption(CaptureRequest.TONEMAP_MODE, CaptureRequest.TONEMAP_MODE_HIGH_QUALITY);
+                        }
+                    }
+
                     if (settings.isOisEnabled()) {
                         ext.setCaptureRequestOption(
                                 CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE,
@@ -1552,15 +1576,28 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private Uri saveBitmapToGallery(Bitmap bmp, String filename) {
+        boolean lossless = settings.isLosslessPngSave();
+        String finalName = filename;
+        String mime = "image/jpeg";
+        if (lossless) {
+            finalName = filename.endsWith(".jpg")
+                    ? filename.substring(0, filename.length() - 4) + ".png"
+                    : (filename.endsWith(".png") ? filename : filename + ".png");
+            mime = "image/png";
+        }
         ContentValues cv = new ContentValues();
-        cv.put(MediaStore.MediaColumns.DISPLAY_NAME, filename);
-        cv.put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg");
+        cv.put(MediaStore.MediaColumns.DISPLAY_NAME, finalName);
+        cv.put(MediaStore.MediaColumns.MIME_TYPE, mime);
         cv.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DCIM + "/FastCamX");
         Uri uri = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv);
         if (uri == null) return null;
         try (OutputStream os = getContentResolver().openOutputStream(uri)) {
             if (os != null) {
-                bmp.compress(Bitmap.CompressFormat.JPEG, settings.getJpegQuality(), os);
+                if (lossless) {
+                    bmp.compress(Bitmap.CompressFormat.PNG, 100, os);
+                } else {
+                    bmp.compress(Bitmap.CompressFormat.JPEG, settings.getJpegQuality(), os);
+                }
             }
             return uri;
         } catch (Exception e) {
@@ -1633,6 +1670,9 @@ public class MainActivity extends AppCompatActivity {
     private void showSettingsDialog() {
         String[] items = {
                 Lang.t("Zero-Shutter-Lag (ZSL หน้ากล้องที่รองรับ): ", "Zero-Shutter-Lag (when supported): ") + (settings.isZslEnabled() ? "ON" : "OFF"),
+                Lang.t("💎 MAX DETAIL (ISP HQ + ไม่ลดรายละเอียด): ", "💎 MAX DETAIL (ISP HQ + Full Detail): ") + (settings.isMaxDetailMode() ? "ON" : "OFF"),
+                Lang.t("🖼️ บันทึกแบบ Lossless PNG (HDR/LONG/PANO/WM): ", "🖼️ Lossless PNG Save (HDR/LONG/PANO/WM): ") + (settings.isLosslessPngSave() ? "ON" : "OFF"),
+                Lang.t("🎯 ล็อกโฟกัสค้าง (AF Hold ไม่หลุดใน 3 วิ): ", "🎯 AF Lock Hold (No 3s auto-cancel): ") + (settings.isAfHoldEnabled() ? "ON" : "OFF"),
                 "Noise Reduction: " + settings.getNrLabel(),
                 "Edge Sharpen: " + settings.getEdgeLabel(),
                 Lang.t("OIS กันสั่นเลนส์: ", "Optical Stabilization (OIS): ") + (settings.isOisEnabled() ? "ON" : "OFF"),
@@ -1655,60 +1695,63 @@ public class MainActivity extends AppCompatActivity {
                 .setItems(items, (d, which) -> {
                     switch (which) {
                         case 0: settings.setZslEnabled(!settings.isZslEnabled()); bindCamera(); break;
-                        case 1: {
+                        case 1: settings.setMaxDetailMode(!settings.isMaxDetailMode()); bindCamera(); break;
+                        case 2: settings.setLosslessPngSave(!settings.isLosslessPngSave()); break;
+                        case 3: settings.setAfHoldEnabled(!settings.isAfHoldEnabled()); break;
+                        case 4: {
                             int m = settings.getNrMode();
                             settings.setNrMode(m == CameraSettings.NR_FAST ? CameraSettings.NR_OFF
                                     : m == CameraSettings.NR_OFF ? CameraSettings.NR_HIGH : CameraSettings.NR_FAST);
                             bindCamera();
                             break;
                         }
-                        case 2: {
+                        case 5: {
                             int m = settings.getEdgeMode();
                             settings.setEdgeMode(m == CameraSettings.EDGE_FAST ? CameraSettings.EDGE_OFF
                                     : m == CameraSettings.EDGE_OFF ? CameraSettings.EDGE_HIGH : CameraSettings.EDGE_FAST);
                             bindCamera();
                             break;
                         }
-                        case 3: settings.setOisEnabled(!settings.isOisEnabled()); bindCamera(); break;
-                        case 4: {
+                        case 6: settings.setOisEnabled(!settings.isOisEnabled()); bindCamera(); break;
+                        case 7: {
                             int e = settings.getHdrEvStep();
                             settings.setHdrEvStep(e == 6 ? 8 : e == 8 ? 4 : 6);
                             break;
                         }
-                        case 5: {
+                        case 8: {
                             float s = settings.getHdrStrength();
                             settings.setHdrStrength(s < 0.7f ? 0.80f : s < 0.9f ? 1.0f : 0.60f);
                             break;
                         }
-                        case 6: settings.setNightFrames(settings.getNightFrames() == 3 ? 4 : 3); break;
-                        case 7: settings.setNightLiftEnabled(!settings.isNightLiftEnabled()); break;
-                        case 8: {
+                        case 9: settings.setNightFrames(settings.getNightFrames() == 3 ? 4 : 3); break;
+                        case 10: settings.setNightLiftEnabled(!settings.isNightLiftEnabled()); break;
+                        case 11: {
                             int q = settings.getJpegQuality();
-                            settings.setJpegQuality(q == 90 ? 95 : q == 95 ? 85 : 90);
+                            settings.setJpegQuality(q == 90 ? 95 : q == 95 ? 98 : q == 98 ? 100 : 90);
                             refreshTopBar();
                             bindCamera();
                             break;
                         }
-                        case 9: settings.setVideo4k(!settings.isVideo4k()); if (CameraSettings.MODE_VIDEO.equals(currentMode)) bindCamera(); break;
-                        case 10: {
+                        case 12: settings.setVideo4k(!settings.isVideo4k()); if (CameraSettings.MODE_VIDEO.equals(currentMode)) bindCamera(); break;
+                        case 13: {
                             int next = (settings.getGridMode() + 1) % 3;
                             settings.setGridMode(next);
                             gridOverlay.setGridMode(next);
                             break;
                         }
-                        case 11: settings.setHudEnabled(!settings.isHudEnabled()); updateHud("HUD"); break;
-                        case 12: settings.setVolumeShutterEnabled(!settings.isVolumeShutterEnabled()); break;
-                        case 13: settings.setHapticEnabled(!settings.isHapticEnabled()); break;
-                        case 14: {
+                        case 14: settings.setHudEnabled(!settings.isHudEnabled()); updateHud("HUD"); break;
+                        case 15: settings.setVolumeShutterEnabled(!settings.isVolumeShutterEnabled()); break;
+                        case 16: settings.setHapticEnabled(!settings.isHapticEnabled()); break;
+                        case 17: {
                             showWatermarkDialog();
                             return;
                         }
-                        case 15: {
+                        case 18: {
                             Toast.makeText(this, Lang.t("กำลังเช็กอัปเดตจาก GitHub...", "Checking GitHub for updates..."), Toast.LENGTH_SHORT).show();
                             OtaUpdater.check(this, getAppVersion(), false);
                             return;
                         }
-                        case 16: {
+                        case 19: {
                             OtaUpdater.openUrl(this, OtaUpdater.ENHANCER_URL);
                             return;
                         }

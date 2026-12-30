@@ -62,8 +62,17 @@ public final class CameraSettings {
     public int getOutputFormat() { return sp.getInt("out_fmt", FMT_JPEG); }
     public void setOutputFormat(int v) { sp.edit().putInt("out_fmt", v).apply(); }
 
-    public int getJpegQuality() { return sp.getInt("jpeg_q", 90); }
+    public int getJpegQuality() { return sp.getInt("jpeg_q", 98); }
     public void setJpegQuality(int v) { sp.edit().putInt("jpeg_q", Math.max(70, Math.min(100, v))).apply(); }
+
+    public boolean isLosslessPngSave() { return sp.getBoolean("lossless_png", false); }
+    public void setLosslessPngSave(boolean v) { sp.edit().putBoolean("lossless_png", v).apply(); }
+
+    public boolean isMaxDetailMode() { return sp.getBoolean("max_detail", false); }
+    public void setMaxDetailMode(boolean v) { sp.edit().putBoolean("max_detail", v).apply(); }
+
+    public boolean isAfHoldEnabled() { return sp.getBoolean("af_hold", true); }
+    public void setAfHoldEnabled(boolean v) { sp.edit().putBoolean("af_hold", v).apply(); }
 
     public int getGridMode() {
         if (sp.contains("grid_mode")) return sp.getInt("grid_mode", GRID_3X3);

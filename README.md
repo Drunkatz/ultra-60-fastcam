@@ -7,7 +7,7 @@
 
 <img src="./assets/promo_poster.jpg" alt="Ultra 60 Fastcam Promo Poster by MaewMao (Catnip Edition)" width="440" />
 
-[![Release](https://img.shields.io/badge/version-v1.8.1%20%7C%201.8.1--en-4f8cff?style=for-the-badge)](https://github.com/Drunkatz/ultra-60-fastcam/releases/latest)
+[![Release](https://img.shields.io/badge/version-v1.8.2%20%7C%201.8.2--en-4f8cff?style=for-the-badge)](https://github.com/Drunkatz/ultra-60-fastcam/releases/latest)
 [![Size](https://img.shields.io/badge/APK-~13%20MB%20(vs%20126.5%20MB)-22c55e?style=for-the-badge)](https://github.com/Drunkatz/ultra-60-fastcam/releases/latest)
 [![OTA](https://img.shields.io/badge/GitHub%20OTA-Built--in-fbbf24?style=for-the-badge)](https://github.com/Drunkatz/ultra-60-fastcam/releases/latest)
 [![Follow Page](https://img.shields.io/badge/Facebook-แมวเมาเล่าเรื่อง-1877F2?style=for-the-badge&logo=facebook)](https://www.facebook.com/maewmaolao)
@@ -22,8 +22,8 @@
 
 | ภาษา / Language | เวอร์ชัน / Version | ไฟล์ติดตั้ง / Installer |
 | --- | --- | --- |
-| 🇹🇭 **ภาษาไทย (Thai)** | `v1.8.1` | [`Ultra60-Fastcam-v1.8.1-signed.apk`](https://github.com/Drunkatz/ultra-60-fastcam/releases/download/v1.8.1/Ultra60-Fastcam-v1.8.1-signed.apk) |
-| 🇬🇧 **English (Forced EN UI)** | `v1.8.1-en` | [`Ultra60-Fastcam-v1.8.1-en-signed.apk`](https://github.com/Drunkatz/ultra-60-fastcam/releases/download/v1.8.1/Ultra60-Fastcam-v1.8.1-en-signed.apk) |
+| 🇹🇭 **ภาษาไทย (Thai)** | `v1.8.2` | [`Ultra60-Fastcam-v1.8.2-signed.apk`](https://github.com/Drunkatz/ultra-60-fastcam/releases/download/v1.8.2/Ultra60-Fastcam-v1.8.2-signed.apk) |
+| 🇬🇧 **English (Forced EN UI)** | `v1.8.2-en` | [`Ultra60-Fastcam-v1.8.2-en-signed.apk`](https://github.com/Drunkatz/ultra-60-fastcam/releases/download/v1.8.2/Ultra60-Fastcam-v1.8.2-en-signed.apk) |
 
 ---
 

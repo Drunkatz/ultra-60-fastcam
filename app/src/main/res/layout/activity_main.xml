@@ -462,16 +462,6 @@
             android:layout_marginBottom="10dp">
 
             <TextView
-                android:id="@+id/zoomWide"
-                android:layout_width="46dp"
-                android:layout_height="30dp"
-                android:gravity="center"
-                android:text="0.6×"
-                android:textColor="@color/accent_hdr"
-                android:textSize="11sp"
-                android:textStyle="bold" />
-
-            <TextView
                 android:id="@+id/zoom1"
                 android:layout_width="46dp"
                 android:layout_height="30dp"
@@ -513,7 +503,7 @@
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Continuous Smooth Zoom Dial (0.6× – 6.0×) -->
+        <!-- Continuous Smooth Zoom Dial (1.0× – 6.0×) -->
         <LinearLayout
             android:id="@+id/zoomDialRow"
             android:layout_width="match_parent"
@@ -540,8 +530,8 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:max="540"
-                android:progress="40" />
+                android:max="500"
+                android:progress="0" />
         </LinearLayout>
 
         <!-- Mode Selector Strip -->

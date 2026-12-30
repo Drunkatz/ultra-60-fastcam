@@ -327,26 +327,13 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
                 if (!fromUser) return;
-                float target = 0.60f + (progress / 100.0f);
+                float target = 1.00f + (progress / 100.0f);
                 lblZoomDial.setText(String.format(Locale.US, "%.1f×", target));
-                if (target >= 0.99f || minZoom < 0.95f) {
-                    setZoomRatioInternal(target, false);
-                }
+                setZoomRatioInternal(target, false);
             }
             @Override public void onStartTrackingTouch(SeekBar sb) {}
-            @Override
-            public void onStopTrackingTouch(SeekBar sb) {
-                float target = 0.60f + (sb.getProgress() / 100.0f);
-                if (target < 0.95f && minZoom >= 0.95f) {
-                    openUltrawide();
-                    // Snap dial back to 1.0x if Aux camera wasn't opened
-                    sb.setProgress(40);
-                    lblZoomDial.setText("1.0×");
-                }
-            }
+            @Override public void onStopTrackingTouch(SeekBar sb) {}
         });
-        TextView zoomWide = findViewById(R.id.zoomWide);
-        zoomWide.setOnClickListener(v -> openUltrawide());
         zoom1 = findViewById(R.id.zoom1);
         zoom2 = findViewById(R.id.zoom2);
         zoom3 = findViewById(R.id.zoom3);
@@ -927,7 +914,7 @@ public class MainActivity extends AppCompatActivity {
         float clamped = Math.max(minZoom, Math.min(maxZoom, target));
         camera.getCameraControl().setZoomRatio(clamped);
         if (updateDial && seekZoomDial != null && lblZoomDial != null) {
-            int prog = Math.max(0, Math.min(seekZoomDial.getMax(), Math.round((clamped - 0.60f) * 100f)));
+            int prog = Math.max(0, Math.min(seekZoomDial.getMax(), Math.round((clamped - 1.00f) * 100f)));
             seekZoomDial.setProgress(prog);
             lblZoomDial.setText(String.format(Locale.US, "%.1f×", clamped));
         }
@@ -1653,26 +1640,6 @@ public class MainActivity extends AppCompatActivity {
             return true;
         }
         return super.onKeyDown(keyCode, event);
-    }
-
-    private void openUltrawide() {
-        String wideId = Camera2Probe.findUltrawideId(this);
-        List<String> aux = Camera2Probe.listAccessibleAuxIds(this);
-        String target = wideId != null ? wideId : (!aux.isEmpty() ? aux.get(0) : null);
-        if (target == null) {
-            Toast.makeText(
-                    this,
-                    "HAL ของ TCL บล็อกเลนส์เสริม ID 2..9 จากแอพภายนอก — ลองกดดูรายงาน Probe (i) หรือใช้ 0.6× ในแอพกล้องติดเครื่องครับ",
-                    Toast.LENGTH_LONG
-            ).show();
-            showProbeDialog();
-            return;
-        }
-        stopRecordingIfActive();
-        if (cameraProvider != null) cameraProvider.unbindAll();
-        Intent i = new Intent(this, AuxWideActivity.class);
-        i.putExtra(AuxWideActivity.EXTRA_CAM_ID, target);
-        startActivity(i);
     }
 
     private void openGallery() {

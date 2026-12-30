@@ -236,30 +236,28 @@ public class MainActivity extends AppCompatActivity {
             if (!isSweeping || !CameraSettings.MODE_SWEEP.equals(currentMode)) return;
             Bitmap frame = previewView.getBitmap();
             if (frame != null) {
-                // Resize down for super smooth real-time strip stitching
-                int maxE = 960;
-                float s = Math.max(frame.getWidth(), frame.getHeight()) > maxE
-                        ? maxE / (float) Math.max(frame.getWidth(), frame.getHeight()) : 1f;
-                Bitmap small = s < 1f
-                        ? Bitmap.createScaledBitmap(frame, Math.max(16, Math.round(frame.getWidth() * s)), Math.max(16, Math.round(frame.getHeight() * s)), true)
-                        : frame;
-                if (small != frame) frame.recycle();
-                int stripPx = panoVertical ? Math.max(18, small.getHeight() / 22) : Math.max(18, small.getWidth() / 22);
-                panoStitcher.appendSweepStrip(small, stripPx);
-                small.recycle();
-                Bitmap prev = panoStitcher.getSweepResult();
-                if (prev != null) {
-                    panoPreviewThumb.setVisibility(View.VISIBLE);
-                    panoPreviewThumb.setImageBitmap(prev);
-                }
-                int pct = Math.round(panoStitcher.getSweepProgress() * 100f);
-                lblPanoStatus.setText("SWEEP " + (panoVertical ? "↕ " : "↔ ") + pct + "% • " + panoStitcher.getSweepCount() + " strips (LOCKED)");
-                if (pct >= 100) {
-                    finishSweepPanorama();
-                    return;
-                }
+                ioExecutor.execute(() -> {
+                    boolean added = panoStitcher.addSweepKeyframe(frame);
+                    frame.recycle();
+                    runOnUiThread(() -> {
+                        if (!isSweeping) return;
+                        int pct = Math.round(panoStitcher.getSweepProgress() * 100f);
+                        lblPanoStatus.setText("SWEEP " + (panoVertical ? "↕ " : "↔ ")
+                                + pct + "% • " + panoStitcher.getSweepCount() + " kf (LOCKED)");
+                        if (added) {
+                            Bitmap prev = previewView.getBitmap();
+                            if (prev != null) {
+                                panoPreviewThumb.setVisibility(View.VISIBLE);
+                                panoPreviewThumb.setImageBitmap(prev);
+                            }
+                        }
+                        if (pct >= 100) {
+                            finishSweepPanorama();
+                        }
+                    });
+                });
             }
-            mainHandler.postDelayed(this, 160L);
+            mainHandler.postDelayed(this, 220L);
         }
     };
     private final Runnable longTimerRunnable = new Runnable() {
@@ -330,7 +328,7 @@ public class MainActivity extends AppCompatActivity {
         try {
             return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception e) {
-            return "1.8.0";
+            return "1.8.1";
         }
     }
 

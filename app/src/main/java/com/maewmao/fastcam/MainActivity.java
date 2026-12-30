@@ -328,7 +328,7 @@ public class MainActivity extends AppCompatActivity {
         try {
             return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception e) {
-            return "1.8.2";
+            return "1.8.3";
         }
     }
 
@@ -885,7 +885,7 @@ public class MainActivity extends AppCompatActivity {
                     boolean maxDet = settings.isMaxDetailMode() && !CameraSettings.MODE_ACTION.equals(currentMode);
                     int nrMode = CameraSettings.MODE_ACTION.equals(currentMode)
                             ? CaptureRequest.NOISE_REDUCTION_MODE_OFF
-                            : (maxDet ? CaptureRequest.NOISE_REDUCTION_MODE_HIGH_QUALITY : settings.getNrMode());
+                            : (maxDet ? CaptureRequest.NOISE_REDUCTION_MODE_MINIMAL : settings.getNrMode());
                     int edgeMode = CameraSettings.MODE_ACTION.equals(currentMode)
                             ? CaptureRequest.EDGE_MODE_OFF
                             : (maxDet ? CaptureRequest.EDGE_MODE_HIGH_QUALITY : settings.getEdgeMode());
@@ -893,14 +893,13 @@ public class MainActivity extends AppCompatActivity {
                     ext.setCaptureRequestOption(CaptureRequest.EDGE_MODE, edgeMode);
                     ext.setCaptureRequestOption(CaptureRequest.CONTROL_SCENE_MODE, CaptureRequest.CONTROL_SCENE_MODE_DISABLED);
 
-                    // From com.tcl.camera LEVEL_3 pipeline: preserve color/lens detail & remove hot pixels/fringing
+                    // Keep aberration/hot-pixel corrections without forcing destructive spatial NR or flat tonemap
                     if (!CameraSettings.MODE_ACTION.equals(currentMode)) {
                         ext.setCaptureRequestOption(CaptureRequest.COLOR_CORRECTION_ABERRATION_MODE, CaptureRequest.COLOR_CORRECTION_ABERRATION_MODE_HIGH_QUALITY);
                         ext.setCaptureRequestOption(CaptureRequest.HOT_PIXEL_MODE, CaptureRequest.HOT_PIXEL_MODE_HIGH_QUALITY);
                         if (maxDet) {
                             ext.setCaptureRequestOption(CaptureRequest.COLOR_CORRECTION_MODE, CaptureRequest.COLOR_CORRECTION_MODE_HIGH_QUALITY);
                             ext.setCaptureRequestOption(CaptureRequest.SHADING_MODE, CaptureRequest.SHADING_MODE_HIGH_QUALITY);
-                            ext.setCaptureRequestOption(CaptureRequest.TONEMAP_MODE, CaptureRequest.TONEMAP_MODE_HIGH_QUALITY);
                         }
                     }
 
@@ -1700,8 +1699,9 @@ public class MainActivity extends AppCompatActivity {
                         case 3: settings.setAfHoldEnabled(!settings.isAfHoldEnabled()); break;
                         case 4: {
                             int m = settings.getNrMode();
-                            settings.setNrMode(m == CameraSettings.NR_FAST ? CameraSettings.NR_OFF
-                                    : m == CameraSettings.NR_OFF ? CameraSettings.NR_HIGH : CameraSettings.NR_FAST);
+                            settings.setNrMode(m == CameraSettings.NR_MINIMAL ? CameraSettings.NR_OFF
+                                    : m == CameraSettings.NR_OFF ? CameraSettings.NR_FAST
+                                    : m == CameraSettings.NR_FAST ? CameraSettings.NR_HIGH : CameraSettings.NR_MINIMAL);
                             bindCamera();
                             break;
                         }

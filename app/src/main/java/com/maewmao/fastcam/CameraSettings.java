@@ -27,6 +27,7 @@ public final class CameraSettings {
     public static final int NR_FAST = CaptureRequest.NOISE_REDUCTION_MODE_FAST;
     public static final int NR_OFF = CaptureRequest.NOISE_REDUCTION_MODE_OFF;
     public static final int NR_HIGH = CaptureRequest.NOISE_REDUCTION_MODE_HIGH_QUALITY;
+    public static final int NR_MINIMAL = CaptureRequest.NOISE_REDUCTION_MODE_MINIMAL;
 
     public static final int EDGE_FAST = CaptureRequest.EDGE_MODE_FAST;
     public static final int EDGE_OFF = CaptureRequest.EDGE_MODE_OFF;
@@ -47,8 +48,8 @@ public final class CameraSettings {
     public boolean isZslEnabled() { return sp.getBoolean("zsl", true); }
     public void setZslEnabled(boolean v) { sp.edit().putBoolean("zsl", v).apply(); }
 
-    public int getNrMode() { return sp.getInt("nr_mode", NR_FAST); }
-    public void setNrMode(int v) { sp.edit().putInt("nr_mode", v).apply(); }
+    public int getNrMode() { return sp.getInt("nr_mode_v2", NR_MINIMAL); }
+    public void setNrMode(int v) { sp.edit().putInt("nr_mode_v2", v).apply(); }
 
     public int getEdgeMode() { return sp.getInt("edge_mode", EDGE_FAST); }
     public void setEdgeMode(int v) { sp.edit().putInt("edge_mode", v).apply(); }
@@ -119,8 +120,9 @@ public final class CameraSettings {
 
     public String getNrLabel() {
         int m = getNrMode();
-        if (m == NR_OFF) return Lang.t("OFF (เร็วสุด)", "OFF (Fastest)");
-        if (m == NR_HIGH) return Lang.t("HQ (เนียนสุด)", "HQ (Smoothest)");
+        if (m == NR_OFF) return Lang.t("OFF (คมดิบสุด)", "OFF (Raw Grain)");
+        if (m == NR_MINIMAL) return Lang.t("MINIMAL (แนะนำ/คมชัด)", "MINIMAL (Sharp/Natural)");
+        if (m == NR_HIGH) return Lang.t("HQ (เนียน/อาจฟุ้ง)", "HQ (Smooth/Soft)");
         return Lang.t("FAST (สมดุล)", "FAST (Balanced)");
     }
 

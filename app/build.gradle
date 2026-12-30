@@ -10,19 +10,19 @@ android {
         applicationId "com.maewmao.fastcam"
         minSdk 29
         targetSdk 35
-        versionCode 11
-        versionName "1.7.0"
+        versionCode 12
+        versionName "1.7.1"
     }
 
     flavorDimensions "lang"
     productFlavors {
         th {
             dimension "lang"
-            versionName "1.7.0"
+            versionName "1.7.1"
         }
         en {
             dimension "lang"
-            versionName "1.7.0-en"
+            versionName "1.7.1-en"
         }
     }
 

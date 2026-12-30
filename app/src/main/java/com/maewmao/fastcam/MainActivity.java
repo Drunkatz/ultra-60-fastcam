@@ -153,6 +153,8 @@ public class MainActivity extends AppCompatActivity {
     private boolean autoExtAvail = false;
     private float minZoom = 1f;
     private float maxZoom = 10f;
+    private float currentZoomRatio = 1.0f;
+    private Runnable pendingZoomRestoreRunnable;
     private Range<Integer> isoRange;
     private Range<Long> expRange;
     private Range<Integer> evRange;
@@ -246,7 +248,7 @@ public class MainActivity extends AppCompatActivity {
         try {
             return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception e) {
-            return "1.4.2";
+            return "1.7.1";
         }
     }
 
@@ -384,6 +386,8 @@ public class MainActivity extends AppCompatActivity {
 
         btnSwitchCam.setOnClickListener(v -> {
             stopRecordingIfActive();
+            cancelPendingZoomRestore();
+            currentZoomRatio = 1.0f;
             lensFacing = (lensFacing == CameraSelector.LENS_FACING_BACK)
                     ? CameraSelector.LENS_FACING_FRONT : CameraSelector.LENS_FACING_BACK;
             bindCamera();
@@ -743,6 +747,18 @@ public class MainActivity extends AppCompatActivity {
         } else {
             resetAutoExposureControl();
         }
+
+        // CameraX resets hardware zoom to 1.0x whenever a camera session is re-bound.
+        // Restore the user's current zoom ratio immediately and re-apply once after HAL init.
+        currentZoomRatio = Math.max(minZoom, Math.min(maxZoom, currentZoomRatio));
+        setZoomRatioInternal(currentZoomRatio, true);
+        cancelPendingZoomRestore();
+        pendingZoomRestoreRunnable = () -> {
+            if (camera != null) {
+                setZoomRatioInternal(currentZoomRatio, true);
+            }
+        };
+        mainHandler.postDelayed(pendingZoomRestoreRunnable, 120L);
     }
 
     private int diopterToProgress(float targetDiopters) {
@@ -880,10 +896,8 @@ public class MainActivity extends AppCompatActivity {
         } else if (CameraSettings.MODE_MACRO.equals(newMode)) {
             Toast.makeText(this, Lang.t("SUPER MACRO: เลื่อนสไลเดอร์ปรับระยะโฟกัสใกล้สุดได้เลย", "SUPER MACRO: Drag slider to tune closest focus distance"), Toast.LENGTH_SHORT).show();
         }
+        cancelPendingZoomRestore();
         bindCamera();
-        if (CameraSettings.MODE_MACRO.equals(newMode)) {
-            mainHandler.postDelayed(() -> setZoomRatio(2.0f), 180L);
-        }
     }
 
     private void updateModeButtons() {
@@ -907,6 +921,13 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    private void cancelPendingZoomRestore() {
+        if (pendingZoomRestoreRunnable != null) {
+            mainHandler.removeCallbacks(pendingZoomRestoreRunnable);
+            pendingZoomRestoreRunnable = null;
+        }
+    }
+
     private void setZoomRatio(float target) {
         setZoomRatioInternal(target, true);
     }
@@ -914,6 +935,7 @@ public class MainActivity extends AppCompatActivity {
     private void setZoomRatioInternal(float target, boolean updateDial) {
         if (camera == null) return;
         float clamped = Math.max(minZoom, Math.min(maxZoom, target));
+        currentZoomRatio = clamped;
         camera.getCameraControl().setZoomRatio(clamped);
         if (updateDial && seekZoomDial != null && lblZoomDial != null) {
             int prog = Math.max(0, Math.min(seekZoomDial.getMax(), Math.round((clamped - 1.00f) * 100f)));

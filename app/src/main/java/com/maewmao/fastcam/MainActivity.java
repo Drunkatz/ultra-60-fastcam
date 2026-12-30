@@ -11,6 +11,10 @@ import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Matrix;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
 import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CaptureRequest;
 import android.net.Uri;
@@ -207,6 +211,20 @@ public class MainActivity extends AppCompatActivity {
     private final LongExposureEngine longEngine = new LongExposureEngine();
     private final MultiExposureProcessor multiExpProcessor = new MultiExposureProcessor();
     private final PanoramaStitcher panoStitcher = new PanoramaStitcher();
+    private final PhotosphereEngine photosphereEngine = new PhotosphereEngine();
+
+    private SensorManager sensorManager;
+    private Sensor rotationSensor;
+    private final float[] rotMatrix = new float[9];
+    private volatile double[] latestBasis = null;
+    private final SensorEventListener rotationListener = new SensorEventListener() {
+        @Override
+        public void onSensorChanged(SensorEvent event) {
+            SensorManager.getRotationMatrixFromVector(rotMatrix, event.values);
+            latestBasis = PhotosphereEngine.basisFromRotationMatrix(rotMatrix);
+        }
+        @Override public void onAccuracyChanged(Sensor sensor, int accuracy) {}
+    };
 
     private boolean zoomLocked = false;
 
@@ -227,37 +245,36 @@ public class MainActivity extends AppCompatActivity {
     private int multiBlendIdx = MultiExposureProcessor.BLEND_SCREEN;
     private float multiGhostAlpha = 0.45f;
 
-    // PANO / SWEEP state
+    // PANO / SWEEP/360° state
     private boolean panoVertical = false;
     private boolean isSweeping = false;
     private final Runnable sweepTickRunnable = new Runnable() {
         @Override
         public void run() {
             if (!isSweeping || !CameraSettings.MODE_SWEEP.equals(currentMode)) return;
-            Bitmap frame = previewView.getBitmap();
-            if (frame != null) {
-                ioExecutor.execute(() -> {
-                    boolean added = panoStitcher.addSweepKeyframe(frame);
-                    frame.recycle();
-                    runOnUiThread(() -> {
-                        if (!isSweeping) return;
-                        int pct = Math.round(panoStitcher.getSweepProgress() * 100f);
-                        lblPanoStatus.setText("SWEEP " + (panoVertical ? "↕ " : "↔ ")
-                                + pct + "% • " + panoStitcher.getSweepCount() + " kf (LOCKED)");
-                        if (added) {
-                            Bitmap prev = previewView.getBitmap();
-                            if (prev != null) {
-                                panoPreviewThumb.setVisibility(View.VISIBLE);
-                                panoPreviewThumb.setImageBitmap(prev);
-                            }
-                        }
-                        if (pct >= 100) {
-                            finishSweepPanorama();
-                        }
-                    });
-                });
+            double[] basis = latestBasis;
+            if (basis != null && photosphereEngine.shouldCapture(basis)) {
+                Bitmap frame = previewView.getBitmap();
+                if (frame != null) {
+                    photosphereEngine.addFrame(frame, basis);
+                    panoPreviewThumb.setVisibility(View.VISIBLE);
+                    panoPreviewThumb.setImageBitmap(frame);
+                }
             }
-            mainHandler.postDelayed(this, 220L);
+            int pct = photosphereEngine.getProgressPercent();
+            String dirLbl = photosphereEngine.getDetectedDirLabel();
+            String poseStr = "";
+            if (basis != null) {
+                int yDeg = (int) Math.round(PhotosphereEngine.yawDegFromBasis(basis));
+                int eDeg = (int) Math.round(PhotosphereEngine.elevDegFromBasis(basis));
+                poseStr = " " + yDeg + "°/" + eDeg + "°";
+            }
+            lblPanoStatus.setText(dirLbl + " • " + pct + "% • " + photosphereEngine.getFrameCount() + "f" + poseStr);
+            if (pct >= 100) {
+                finishSweepPanorama();
+                return;
+            }
+            mainHandler.postDelayed(this, 120L);
         }
     };
     private final Runnable longTimerRunnable = new Runnable() {
@@ -305,6 +322,13 @@ public class MainActivity extends AppCompatActivity {
         settings = new CameraSettings(this);
         watermark = new WatermarkProcessor(this);
         ioExecutor = Executors.newFixedThreadPool(2);
+        sensorManager = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
+        if (sensorManager != null) {
+            rotationSensor = sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
+            if (rotationSensor == null) {
+                rotationSensor = sensorManager.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR);
+            }
+        }
 
         bindViews();
         applyEdgeToEdgeInsets();
@@ -328,7 +352,7 @@ public class MainActivity extends AppCompatActivity {
         try {
             return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception e) {
-            return "1.8.3";
+            return "1.9.0";
         }
     }
 
@@ -584,13 +608,20 @@ public class MainActivity extends AppCompatActivity {
 
         // PANO / SWEEP controls
         btnPanoDir.setOnClickListener(v -> {
-            if (isSweeping || panoStitcher.getShotCount() > 0) {
-                Toast.makeText(this, Lang.t("กด RESET ก่อนเปลี่ยนทิศทางครับ", "Tap RESET before changing direction"), Toast.LENGTH_SHORT).show();
+            if (isSweeping || panoStitcher.getShotCount() > 0 || photosphereEngine.getFrameCount() > 0) {
+                Toast.makeText(this, Lang.t("กด RESET ก่อนเปลี่ยนโหมดครับ", "Tap RESET before changing mode"), Toast.LENGTH_SHORT).show();
                 return;
             }
-            panoVertical = !panoVertical;
-            panoStitcher.setVertical(panoVertical);
-            gridOverlay.setPanoGuide(true, panoVertical);
+            if (CameraSettings.MODE_SWEEP.equals(currentMode)) {
+                int next = photosphereEngine.getSubMode() == PhotosphereEngine.SUBMODE_AUTO_SWEEP
+                        ? PhotosphereEngine.SUBMODE_SPHERE_360 : PhotosphereEngine.SUBMODE_AUTO_SWEEP;
+                photosphereEngine.setSubMode(next);
+                gridOverlay.setPanoGuide(next == PhotosphereEngine.SUBMODE_AUTO_SWEEP, false);
+            } else {
+                panoVertical = !panoVertical;
+                panoStitcher.setVertical(panoVertical);
+                gridOverlay.setPanoGuide(true, panoVertical);
+            }
             refreshPanoPanel();
         });
         btnPanoReset.setOnClickListener(v -> resetPanoOrSweep());
@@ -2271,15 +2302,21 @@ public class MainActivity extends AppCompatActivity {
     private void refreshPanoPanel() {
         if (lblPanoStatus == null) return;
         boolean isSweep = CameraSettings.MODE_SWEEP.equals(currentMode);
-        String dir = panoVertical ? "↕ VERTICAL" : "↔ HORIZONTAL";
-        btnPanoDir.setText(dir);
-        btnPanoDone.setText(isSweep ? "STOP" : "STITCH");
         if (isSweep) {
-            int pct = Math.round(panoStitcher.getSweepProgress() * 100f);
-            lblPanoStatus.setText("SWEEP " + (panoVertical ? "↕ " : "↔ ")
-                    + (isSweeping ? (pct + "% • " + panoStitcher.getSweepCount() + " strips (LOCKED)")
-                    : Lang.t("พร้อม — ซูมได้ก่อนเริ่ม", "Ready — zoom before start")));
+            boolean is360 = photosphereEngine.getSubMode() == PhotosphereEngine.SUBMODE_SPHERE_360;
+            btnPanoDir.setText(is360 ? "🌐 360° SPHERE" : "AUTO SWEEP ↔/↕");
+            btnPanoDone.setText(isSweeping ? "RENDER" : "STOP");
+            int pct = photosphereEngine.getProgressPercent();
+            String dirLbl = photosphereEngine.getDetectedDirLabel();
+            lblPanoStatus.setText(isSweeping
+                    ? (dirLbl + " • " + pct + "% • " + photosphereEngine.getFrameCount() + "f (LOCKED)")
+                    : Lang.t("ซูมได้ก่อนเริ่ม — ", "Zoom before start — ")
+                    + (is360 ? Lang.t("กวาดรอบตัวเก็บ 360°", "Pan around for 360°")
+                    : Lang.t("กวาดแนวนอน/ตั้งอัตโนมัติ", "Auto H/V from first pan")));
         } else {
+            String dir = panoVertical ? "↕ VERTICAL" : "↔ HORIZONTAL";
+            btnPanoDir.setText(dir);
+            btnPanoDone.setText("STITCH");
             int count = panoStitcher.getShotCount();
             lblPanoStatus.setText("PANO " + (panoVertical ? "↕ " : "↔ ")
                     + (count == 0 ? Lang.t("พร้อม — ซูมได้ก่อนเริ่ม", "Ready — zoom before start")
@@ -2292,14 +2329,28 @@ public class MainActivity extends AppCompatActivity {
             isSweeping = false;
             mainHandler.removeCallbacks(sweepTickRunnable);
             btnShutter.setBackgroundResource(R.drawable.bg_shutter_photo);
+            unregisterRotationSensor();
         }
         panoStitcher.reset();
+        photosphereEngine.reset();
         setZoomLocked(false);
         ghostOverlay.setVisibility(View.GONE);
         ghostOverlay.setImageDrawable(null);
         panoPreviewThumb.setVisibility(View.GONE);
         panoPreviewThumb.setImageDrawable(null);
         refreshPanoPanel();
+    }
+
+    private void registerRotationSensor() {
+        if (sensorManager != null && rotationSensor != null) {
+            sensorManager.registerListener(rotationListener, rotationSensor, SensorManager.SENSOR_DELAY_GAME);
+        }
+    }
+
+    private void unregisterRotationSensor() {
+        if (sensorManager != null) {
+            sensorManager.unregisterListener(rotationListener);
+        }
     }
 
     private void capturePanoShot() {
@@ -2374,13 +2425,22 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void startSweepPanorama() {
-        panoStitcher.reset();
-        panoStitcher.setVertical(panoVertical);
-        setZoomLocked(true); // Lock zoom during sweep
+        if (rotationSensor == null) {
+            Toast.makeText(this, Lang.t("เครื่องนี้ไม่มี Rotation Vector sensor สำหรับ SWEEP/360°", "No Rotation Vector sensor available"), Toast.LENGTH_SHORT).show();
+            return;
+        }
+        photosphereEngine.reset();
+        photosphereEngine.setZoomRatio(currentZoomRatio);
+        setZoomLocked(true); // Lock zoom during sweep/360°
+        registerRotationSensor();
         isSweeping = true;
         btnShutter.setBackgroundResource(R.drawable.bg_shutter_recording);
         refreshPanoPanel();
-        Toast.makeText(this, Lang.t("กวาดกล้องช้าๆ อย่างสม่ำเสมอ (กดชัตเตอร์อีกครั้งเมื่อเสร็จ)", "Pan steadily (tap shutter again when done)"), Toast.LENGTH_SHORT).show();
+        boolean is360 = photosphereEngine.getSubMode() == PhotosphereEngine.SUBMODE_SPHERE_360;
+        Toast.makeText(this,
+                is360 ? Lang.t("กวาดกล้องรอบตัวเก็บภาพ 360° (กดชัตเตอร์เมื่อเสร็จ)", "Pan around to capture 360° (tap shutter when done)")
+                      : Lang.t("เริ่มกวาดแนวนอนหรือแนวตั้งได้เลย ระบบล็อกทิศอัตโนมัติ", "Pan horizontally or vertically — direction auto-locks"),
+                Toast.LENGTH_SHORT).show();
         mainHandler.post(sweepTickRunnable);
     }
 
@@ -2388,10 +2448,12 @@ public class MainActivity extends AppCompatActivity {
         if (!isSweeping) return;
         isSweeping = false;
         mainHandler.removeCallbacks(sweepTickRunnable);
+        unregisterRotationSensor();
         btnShutter.setBackgroundResource(R.drawable.bg_shutter_photo);
-        updateHud("SAVING SWEEP...");
+        final boolean is360 = photosphereEngine.getSubMode() == PhotosphereEngine.SUBMODE_SPHERE_360;
+        updateHud(is360 ? "RENDER 360°..." : "RENDER SWEEP...");
         ioExecutor.execute(() -> {
-            Bitmap res = panoStitcher.getSweepResult();
+            Bitmap res = photosphereEngine.renderEquirectangular();
             Uri uri = null;
             if (res != null) {
                 if (watermark.isEnabled()) {
@@ -2399,7 +2461,8 @@ public class MainActivity extends AppCompatActivity {
                     if (stamped != res && !res.isRecycled()) res.recycle();
                     res = stamped;
                 }
-                String name = "FCX_SWEEP_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(System.currentTimeMillis()) + ".jpg";
+                String prefix = is360 ? "FCX_360_" : "FCX_SWEEP_";
+                String name = prefix + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(System.currentTimeMillis()) + ".jpg";
                 uri = saveBitmapToGallery(res, name);
                 res.recycle();
             }
@@ -2410,9 +2473,12 @@ public class MainActivity extends AppCompatActivity {
                     lastSavedUri = finalUri;
                     thumbView.setImageURI(null);
                     thumbView.setImageURI(finalUri);
-                    Toast.makeText(this, Lang.t("บันทึก SWEEP Panorama สำเร็จ!", "Sweep Panorama saved!"), Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this,
+                            is360 ? Lang.t("บันทึกภาพ 360° Sphere สำเร็จ!", "360° Photosphere saved!")
+                                  : Lang.t("บันทึก SWEEP Equirectangular สำเร็จ!", "SWEEP Panorama saved!"),
+                            Toast.LENGTH_SHORT).show();
                 }
-                updateHud("SWEEP OK");
+                updateHud(is360 ? "360° OK" : "SWEEP OK");
             });
         });
     }
@@ -2421,11 +2487,13 @@ public class MainActivity extends AppCompatActivity {
     protected void onDestroy() {
         super.onDestroy();
         mainHandler.removeCallbacksAndMessages(null);
+        unregisterRotationSensor();
         if (isLongCapturing) isLongCapturing = false;
         if (isSweeping) isSweeping = false;
         longEngine.release();
         multiExpProcessor.clear();
         panoStitcher.reset();
+        photosphereEngine.reset();
         stopRecordingIfActive();
         if (ioExecutor != null) ioExecutor.shutdown();
     }

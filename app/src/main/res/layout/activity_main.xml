@@ -1007,7 +1007,7 @@
                     android:paddingStart="10dp"
                     android:paddingEnd="10dp"
                     android:gravity="center"
-                    android:text="SWEEP"
+                    android:text="SWEEP/360°"
                     android:textColor="@color/accent_green"
                     android:textSize="11sp"
                     android:textStyle="bold" />

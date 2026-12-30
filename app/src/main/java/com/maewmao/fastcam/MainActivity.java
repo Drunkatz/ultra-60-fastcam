@@ -319,6 +319,8 @@ public class MainActivity extends AppCompatActivity {
         btnMacroAf = findViewById(R.id.btnMacroAf);
         btnMacroTorch = findViewById(R.id.btnMacroTorch);
 
+        TextView zoomWide = findViewById(R.id.zoomWide);
+        zoomWide.setOnClickListener(v -> openUltrawide());
         zoom1 = findViewById(R.id.zoom1);
         zoom2 = findViewById(R.id.zoom2);
         zoom3 = findViewById(R.id.zoom3);
@@ -1616,6 +1618,26 @@ public class MainActivity extends AppCompatActivity {
             return true;
         }
         return super.onKeyDown(keyCode, event);
+    }
+
+    private void openUltrawide() {
+        String wideId = Camera2Probe.findUltrawideId(this);
+        List<String> aux = Camera2Probe.listAccessibleAuxIds(this);
+        String target = wideId != null ? wideId : (!aux.isEmpty() ? aux.get(0) : null);
+        if (target == null) {
+            Toast.makeText(
+                    this,
+                    "HAL ของ TCL บล็อกเลนส์เสริม ID 2..9 จากแอพภายนอก — ลองกดดูรายงาน Probe (i) หรือใช้ 0.6× ในแอพกล้องติดเครื่องครับ",
+                    Toast.LENGTH_LONG
+            ).show();
+            showProbeDialog();
+            return;
+        }
+        stopRecordingIfActive();
+        if (cameraProvider != null) cameraProvider.unbindAll();
+        Intent i = new Intent(this, AuxWideActivity.class);
+        i.putExtra(AuxWideActivity.EXTRA_CAM_ID, target);
+        startActivity(i);
     }
 
     private void openGallery() {

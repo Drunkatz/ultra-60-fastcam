@@ -130,10 +130,100 @@ public final class Camera2Probe {
                 }
                 sb.append("\n");
             }
+
+            // Directly probe hidden Aux Camera IDs (2..9) used by com.tcl.camera (MTK/TCT)
+            sb.append("── Hidden Aux Camera Probe (IDs 2..9) ──\n");
+            java.util.Set<String> publicIds = new java.util.HashSet<>(Arrays.asList(ids));
+            boolean foundAnyHidden = false;
+            for (int num = 2; num <= 9; num++) {
+                String hid = String.valueOf(num);
+                if (publicIds.contains(hid)) continue;
+                try {
+                    CameraCharacteristics cc = cm.getCameraCharacteristics(hid);
+                    foundAnyHidden = true;
+                    Integer facing = cc.get(CameraCharacteristics.LENS_FACING);
+                    String fName = facing == null ? "?" :
+                            facing == CameraCharacteristics.LENS_FACING_BACK ? "BACK" :
+                            facing == CameraCharacteristics.LENS_FACING_FRONT ? "FRONT" : "EXT";
+                    float[] focals = cc.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS);
+                    Integer level = cc.get(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL);
+                    StreamConfigurationMap map = cc.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
+                    String maxJ = map != null ? formatMaxSize(map.getOutputSizes(ImageFormat.JPEG)) : "-";
+                    String tag = "";
+                    if (focals != null && focals.length > 0 && facing != null && facing == CameraCharacteristics.LENS_FACING_BACK) {
+                        if (focals[0] < 3.8f) tag = " [ULTRAWIDE 0.6×!]";
+                        else if (focals[0] > 7.5f) tag = " [TELEPHOTO 3×!]";
+                    }
+                    sb.append("HIDDEN ID ").append(hid).append(" [").append(fName).append("]")
+                      .append(tag).append(" — ").append(hwLevelName(level)).append("\n");
+                    sb.append("  Focal: ").append(focals == null ? "-" : Arrays.toString(focals))
+                      .append(" mm | Max JPEG: ").append(maxJ).append("\n");
+                } catch (IllegalArgumentException ignored) {
+                    // Camera ID doesn't exist
+                } catch (SecurityException se) {
+                    foundAnyHidden = true;
+                    sb.append("HIDDEN ID ").append(hid).append(" — BLOCKED (SecurityException)\n");
+                } catch (Exception ex) {
+                    sb.append("HIDDEN ID ").append(hid).append(" — ERR: ").append(ex.getClass().getSimpleName()).append("\n");
+                }
+            }
+            if (!foundAnyHidden) {
+                sb.append("No extra IDs accessible (OEM/HAL hides aux IDs 2..9)\n");
+            }
+            sb.append("\n");
         } catch (Exception e) {
             sb.append("Error querying CameraManager: ").append(e.getMessage()).append("\n");
         }
         return sb.toString();
+    }
+
+    /**
+     * Find the shortest-focal-length back-facing aux camera ID (Ultrawide 0.6x) if accessible.
+     */
+    public static String findUltrawideId(Context ctx) {
+        try {
+            CameraManager cm = (CameraManager) ctx.getSystemService(Context.CAMERA_SERVICE);
+            String bestId = null;
+            float bestFocal = 999f;
+            for (int num = 0; num <= 9; num++) {
+                String id = String.valueOf(num);
+                if ("0".equals(id) || "1".equals(id)) continue;
+                try {
+                    CameraCharacteristics cc = cm.getCameraCharacteristics(id);
+                    Integer facing = cc.get(CameraCharacteristics.LENS_FACING);
+                    float[] focals = cc.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS);
+                    if (facing != null && facing == CameraCharacteristics.LENS_FACING_BACK
+                            && focals != null && focals.length > 0 && focals[0] < bestFocal) {
+                        bestFocal = focals[0];
+                        bestId = id;
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+            return (bestId != null && bestFocal < 4.5f) ? bestId : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * Return all accessible back-facing aux camera IDs (2..9) for direct testing/shooting.
+     */
+    public static java.util.List<String> listAccessibleAuxIds(Context ctx) {
+        java.util.List<String> list = new java.util.ArrayList<>();
+        try {
+            CameraManager cm = (CameraManager) ctx.getSystemService(Context.CAMERA_SERVICE);
+            for (int num = 2; num <= 9; num++) {
+                String id = String.valueOf(num);
+                try {
+                    cm.getCameraCharacteristics(id);
+                    list.add(id);
+                } catch (Exception ignored) {
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return list;
     }
 
     private static String formatMaxSize(Size[] sizes) {

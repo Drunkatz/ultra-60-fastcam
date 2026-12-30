@@ -7,8 +7,8 @@
 
 <img src="./assets/promo_poster.jpg" alt="Ultra 60 Fastcam Promo Poster by MaewMao (Catnip Edition)" width="440" />
 
-[![Release](https://img.shields.io/badge/version-v1.7.1%20%7C%201.7.1--en-4f8cff?style=for-the-badge)](https://github.com/Drunkatz/ultra-60-fastcam/releases/latest)
-[![Size](https://img.shields.io/badge/APK-~12%20MB%20(vs%20126.5%20MB)-22c55e?style=for-the-badge)](https://github.com/Drunkatz/ultra-60-fastcam/releases/latest)
+[![Release](https://img.shields.io/badge/version-v1.8.0%20%7C%201.8.0--en-4f8cff?style=for-the-badge)](https://github.com/Drunkatz/ultra-60-fastcam/releases/latest)
+[![Size](https://img.shields.io/badge/APK-~13%20MB%20(vs%20126.5%20MB)-22c55e?style=for-the-badge)](https://github.com/Drunkatz/ultra-60-fastcam/releases/latest)
 [![OTA](https://img.shields.io/badge/GitHub%20OTA-Built--in-fbbf24?style=for-the-badge)](https://github.com/Drunkatz/ultra-60-fastcam/releases/latest)
 [![Follow Page](https://img.shields.io/badge/Facebook-แมวเมาเล่าเรื่อง-1877F2?style=for-the-badge&logo=facebook)](https://www.facebook.com/maewmaolao)
 
@@ -22,20 +22,24 @@
 
 | ภาษา / Language | เวอร์ชัน / Version | ไฟล์ติดตั้ง / Installer |
 | --- | --- | --- |
-| 🇹🇭 **ภาษาไทย (Thai)** | `v1.7.1` | [`Ultra60-Fastcam-v1.7.1-signed.apk`](https://github.com/Drunkatz/ultra-60-fastcam/releases/download/v1.7.1/Ultra60-Fastcam-v1.7.1-signed.apk) |
-| 🇬🇧 **English (Forced EN UI)** | `v1.7.1-en` | [`Ultra60-Fastcam-v1.7.1-en-signed.apk`](https://github.com/Drunkatz/ultra-60-fastcam/releases/download/v1.7.1/Ultra60-Fastcam-v1.7.1-en-signed.apk) |
+| 🇹🇭 **ภาษาไทย (Thai)** | `v1.8.0` | [`Ultra60-Fastcam-v1.8.0-signed.apk`](https://github.com/Drunkatz/ultra-60-fastcam/releases/download/v1.8.0/Ultra60-Fastcam-v1.8.0-signed.apk) |
+| 🇬🇧 **English (Forced EN UI)** | `v1.8.0-en` | [`Ultra60-Fastcam-v1.8.0-en-signed.apk`](https://github.com/Drunkatz/ultra-60-fastcam/releases/download/v1.8.0/Ultra60-Fastcam-v1.8.0-en-signed.apk) |
 
 ---
 
 ## 🔥 ฟีเจอร์เด่น / Key Features
 
-แอพกล้องติดเครื่อง `com.tcl.camera` หนักถึง **126.5 MB** พ่วง TFLite / Style Transfer / FFmpeg / telemetry ทำให้กดชัตเตอร์หน่วงและรอ post-process นาน — **Ultra 60 Fastcam** ตัดของหนักออกหมด เหลือแค่ **~12 MB** วิ่งตรงเข้า Camera2 `LEVEL_3` แบบคลีนๆ!
-*Stock `com.tcl.camera` is 126.5 MB with TFLite, Style Transfer, FFmpeg, and telemetry. Ultra 60 Fastcam strips all bloat down to ~12 MB talking straight to Camera2 `LEVEL_3`.*
+แอพกล้องติดเครื่อง `com.tcl.camera` หนักถึง **126.5 MB** พ่วง TFLite / Style Transfer / FFmpeg / telemetry ทำให้กดชัตเตอร์หน่วงและรอ post-process นาน — **Ultra 60 Fastcam** ตัดของหนักออกหมด เหลือแค่ **~13 MB** วิ่งตรงเข้า Camera2 `LEVEL_3` แบบคลีนๆ!
+*Stock `com.tcl.camera` is 126.5 MB with TFLite, Style Transfer, FFmpeg, and telemetry. Ultra 60 Fastcam strips all bloat down to ~13 MB talking straight to Camera2 `LEVEL_3`.*
 
 - ⚡ **FAST Mode (แก้ช้า แก้แลค):** บังคับ `MINIMIZE_LATENCY` บนกล้องหลัง (`ZSL-Reproc: NO`) และ `ZSL` บนกล้องหน้า + ปิด Scene AI + บันทึกไฟล์แบบ **Async Background IO (2 Threads)** / *Non-blocking async saves with tuned ISP modes.*
-- 🎚️ **Continuous Zoom Dial (`1.0× – 6.0×`):** หมุน/เลื่อนซูมละเอียด `0.01×` ซิงก์กับปุ่ม `1× / 2× / 3× / 6×` และ Pinch-to-Zoom ครบทุกโหมด CameraX / *Smooth 0.01× zoom dial synced across all modes.*
+- ⭐ **`LONG⭐` Mode (Long Exposure, ∞ Focus, สูงสุด 60 นาที):** เปิดหน้ากล้องจำลองได้นาน **`10s / 30s / 1m / 5m / 15m / 30m / 60m`** แบบ constant-memory + ล็อกโฟกัส ∞ อัตโนมัติ + เลือก 4 อัลกอริทึม **`STARS / TRAILS / SMOOTH / FIREWORKS`** + Hot-Pixel NR + บันทึก **Time-Lapse MP4** ในตัว! / *Streaming bulb stacker up to 1 hour with 4 composition algorithms, infinity focus lock, hot-pixel NR, and built-in H.264 Time-Lapse MP4.*
+- 🧬 **`MULTIEXP` Mode (Multiple Exposure + เส้นกะ `9×9`):** ถ่ายซ้อน `2–5` ช็อต พร้อม 4 โหมดผสมภาพ **`SCREEN / LIGHTEN / AVERAGE / MULTIPLY`**, Ghost Overlay ปรับความโปร่งแสงได้, ปุ่ม `UNDO / SAVE`, และอัปเกรดเส้นตารางเป็น **`OFF / 3×3 / 9×9`**! / *Multi-shot double exposure with live ghost overlay and 9×9 composition grid.*
+- 🌄 **`PANO` Mode (Multi-Shot Panorama, ↔ / ↕):** ถ่ายหลายช็อตแล้วประกอบภาพทั้งแนวนอนและแนวตั้ง พร้อม SAD overlap alignment + feather blending และ Ghost Edge Guide (ซูมได้ก่อนเริ่ม, **ล็อกซูมอัตโนมัติ**ระหว่างถ่าย) / *Aligned multi-shot panorama (H & V) with zoom lock during capture.*
+- 🌀 **`SWEEP` Mode (Sweep Panorama, ↔ / ↕):** กวาดกล้องต่อเนื่องแบบเรียลไทม์ทั้งแนวนอนและแนวตั้ง พร้อมแถบ preview สด (ซูมได้ก่อนเริ่ม, **ล็อกซูมอัตโนมัติ**ระหว่างกวาด) / *Real-time continuous sweep panorama (H & V).*
+- 🎚️ **Continuous Zoom Dial (`1.0× – 6.0×`):** หมุน/เลื่อนซูมละเอียด `0.01×` ซิงก์กับปุ่ม `1× / 2× / 3× / 6×` และ Pinch-to-Zoom ครบทุกโหมด (คงค่าระยะซูมข้ามโหมดไม่ดีดกลับ!) / *Smooth 0.01× zoom dial preserved across mode switches.*
 - 🏃 **ACTION Mode:** ล็อกชัตเตอร์ไว **`1/500s`** + ปิด NR/Edge หยุดทุกความเคลื่อนไหว / *Freezes fast motion with minimal processing lag.*
-- 🔬 **SUPER MACRO Mode:** ซูมเริ่มต้น **`2×`** + สไลเดอร์ปรับระยะโฟกัสใกล้สุด พร้อมปุ่มลัด `CLOSE / 15cm / 30cm / AF / 🔦` + OIS / *Manual close-focus control with quick distance presets and torch.*
+- 🔬 **SUPER MACRO Mode:** สไลเดอร์ปรับระยะโฟกัสใกล้สุด พร้อมปุ่มลัด `CLOSE / 15cm / 30cm / AF / 🔦` + OIS / *Manual close-focus control with quick distance presets and torch.*
 - 🌈 **In-App HDR Fusion (3-Frame ±EV):** รวมภาพ 3 เฟรม (`±4 / ±6 / ±8 EV`) ด้วย LUT single-pass เร็วๆ ไม่ง้อ OEM Extension / *Fast LUT-based exposure fusion with configurable strength.*
 - 🌙 **In-App Night Stack (3–4 Frames + OIS):** ซ้อนเฟรมลด noise พร้อม Shadow Lift / *Handheld multi-frame low-light stacking using hardware OIS.*
 - 📐 **HiRes JPEG (`12.6 MP` / `8.0 MP`):** สลับ **`9.4M` (เร็วสุด)** ↔ **`12.6M` (`4096×3072` หลัง / `3264×2448` หน้า)** / *Unlocks full 4:3 HiRes stream.*

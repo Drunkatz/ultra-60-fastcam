@@ -193,7 +193,89 @@ public class MainActivity extends AppCompatActivity {
     private TextView lblZoomDial;
     private SeekBar seekZoomDial;
     private TextView zoom1, zoom2, zoom3, zoom6;
-    private TextView modeFast, modeAction, modeMacro, modeHdr, modeNight, modeRaw, modePro, modeVideo;
+    private TextView modeFast, modeAction, modeMacro, modeHdr, modeNight, modeRaw, modePro, modeLong, modeMultiExp, modePano, modeSweep, modeVideo;
+
+    // New mode overlays & panels
+    private ImageView ghostOverlay, panoPreviewThumb;
+    private LinearLayout longPanel, multiExpPanel, panoPanel;
+    private TextView lblLongStatus, btnLongAlgo, btnLongDuration, btnLongIso, btnLongNr, btnLongTimeLapse;
+    private TextView lblMultiStatus, btnMultiBlend, btnMultiShots, btnMultiGrid, lblMultiGhost, btnMultiUndo, btnMultiDone;
+    private SeekBar seekMultiGhost;
+    private TextView lblPanoStatus, btnPanoDir, btnPanoReset, btnPanoDone;
+
+    // Engines & state
+    private final LongExposureEngine longEngine = new LongExposureEngine();
+    private final MultiExposureProcessor multiExpProcessor = new MultiExposureProcessor();
+    private final PanoramaStitcher panoStitcher = new PanoramaStitcher();
+
+    private boolean zoomLocked = false;
+
+    // LONG⭐ state
+    private boolean isLongCapturing = false;
+    private int longAlgoIdx = LongExposureEngine.ALGO_STARS;
+    private int longDurationIdx = 1; // default 30s (up to 60m)
+    private static final int[] LONG_ISOS = {100, 200, 400, 800, 1600, 3200};
+    private int longIsoIdx = 2; // default ISO 400
+    private boolean longNrEnabled = true;
+    private boolean longTimeLapseEnabled = false;
+    private long longStartElapsed = 0L;
+    private long lastLongTlMs = 0L;
+    private long lastLongPreviewMs = 0L;
+
+    // MULTIEXP state
+    private int multiTargetShotsIdx = 0; // default 2 shots
+    private int multiBlendIdx = MultiExposureProcessor.BLEND_SCREEN;
+    private float multiGhostAlpha = 0.45f;
+
+    // PANO / SWEEP state
+    private boolean panoVertical = false;
+    private boolean isSweeping = false;
+    private final Runnable sweepTickRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!isSweeping || !CameraSettings.MODE_SWEEP.equals(currentMode)) return;
+            Bitmap frame = previewView.getBitmap();
+            if (frame != null) {
+                // Resize down for super smooth real-time strip stitching
+                int maxE = 960;
+                float s = Math.max(frame.getWidth(), frame.getHeight()) > maxE
+                        ? maxE / (float) Math.max(frame.getWidth(), frame.getHeight()) : 1f;
+                Bitmap small = s < 1f
+                        ? Bitmap.createScaledBitmap(frame, Math.max(16, Math.round(frame.getWidth() * s)), Math.max(16, Math.round(frame.getHeight() * s)), true)
+                        : frame;
+                if (small != frame) frame.recycle();
+                int stripPx = panoVertical ? Math.max(18, small.getHeight() / 22) : Math.max(18, small.getWidth() / 22);
+                panoStitcher.appendSweepStrip(small, stripPx);
+                small.recycle();
+                Bitmap prev = panoStitcher.getSweepResult();
+                if (prev != null) {
+                    panoPreviewThumb.setVisibility(View.VISIBLE);
+                    panoPreviewThumb.setImageBitmap(prev);
+                }
+                int pct = Math.round(panoStitcher.getSweepProgress() * 100f);
+                lblPanoStatus.setText("SWEEP " + (panoVertical ? "↕ " : "↔ ") + pct + "% • " + panoStitcher.getSweepCount() + " strips (LOCKED)");
+                if (pct >= 100) {
+                    finishSweepPanorama();
+                    return;
+                }
+            }
+            mainHandler.postDelayed(this, 160L);
+        }
+    };
+    private final Runnable longTimerRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!isLongCapturing) return;
+            long elapsedSec = (SystemClock.elapsedRealtime() - longStartElapsed) / 1000L;
+            long targetSec = LongExposureEngine.DURATION_SECONDS[longDurationIdx];
+            updateLongStatusText(elapsedSec, targetSec);
+            if (elapsedSec >= targetSec) {
+                stopAndSaveLongExposure();
+                return;
+            }
+            mainHandler.postDelayed(this, 500L);
+        }
+    };
 
     private final Runnable burstRunnable = new Runnable() {
         @Override
@@ -230,7 +312,7 @@ public class MainActivity extends AppCompatActivity {
         applyEdgeToEdgeInsets();
         wireEvents();
         refreshTopBar();
-        gridOverlay.setShowGrid(settings.isGridEnabled());
+        gridOverlay.setGridMode(settings.getGridMode());
         hudText.setVisibility(settings.isHudEnabled() ? View.VISIBLE : View.GONE);
 
         if (hasCameraPermission()) {
@@ -248,7 +330,7 @@ public class MainActivity extends AppCompatActivity {
         try {
             return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception e) {
-            return "1.7.1";
+            return "1.8.0";
         }
     }
 
@@ -330,7 +412,7 @@ public class MainActivity extends AppCompatActivity {
         seekZoomDial.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
-                if (!fromUser) return;
+                if (!fromUser || zoomLocked) return;
                 float target = 1.00f + (progress / 100.0f);
                 lblZoomDial.setText(String.format(Locale.US, "%.1f×", target));
                 setZoomRatioInternal(target, false);
@@ -350,7 +432,38 @@ public class MainActivity extends AppCompatActivity {
         modeNight = findViewById(R.id.modeNight);
         modeRaw = findViewById(R.id.modeRaw);
         modePro = findViewById(R.id.modePro);
+        modeLong = findViewById(R.id.modeLong);
+        modeMultiExp = findViewById(R.id.modeMultiExp);
+        modePano = findViewById(R.id.modePano);
+        modeSweep = findViewById(R.id.modeSweep);
         modeVideo = findViewById(R.id.modeVideo);
+
+        ghostOverlay = findViewById(R.id.ghostOverlay);
+        panoPreviewThumb = findViewById(R.id.panoPreviewThumb);
+
+        longPanel = findViewById(R.id.longPanel);
+        lblLongStatus = findViewById(R.id.lblLongStatus);
+        btnLongAlgo = findViewById(R.id.btnLongAlgo);
+        btnLongDuration = findViewById(R.id.btnLongDuration);
+        btnLongIso = findViewById(R.id.btnLongIso);
+        btnLongNr = findViewById(R.id.btnLongNr);
+        btnLongTimeLapse = findViewById(R.id.btnLongTimeLapse);
+
+        multiExpPanel = findViewById(R.id.multiExpPanel);
+        lblMultiStatus = findViewById(R.id.lblMultiStatus);
+        btnMultiBlend = findViewById(R.id.btnMultiBlend);
+        btnMultiShots = findViewById(R.id.btnMultiShots);
+        btnMultiGrid = findViewById(R.id.btnMultiGrid);
+        lblMultiGhost = findViewById(R.id.lblMultiGhost);
+        seekMultiGhost = findViewById(R.id.seekMultiGhost);
+        btnMultiUndo = findViewById(R.id.btnMultiUndo);
+        btnMultiDone = findViewById(R.id.btnMultiDone);
+
+        panoPanel = findViewById(R.id.panoPanel);
+        lblPanoStatus = findViewById(R.id.lblPanoStatus);
+        btnPanoDir = findViewById(R.id.btnPanoDir);
+        btnPanoReset = findViewById(R.id.btnPanoReset);
+        btnPanoDone = findViewById(R.id.btnPanoDone);
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -407,18 +520,107 @@ public class MainActivity extends AppCompatActivity {
             startActivity(new Intent(this, RawCaptureActivity.class));
         });
         modePro.setOnClickListener(v -> switchMode(CameraSettings.MODE_PRO));
+        modeLong.setOnClickListener(v -> switchMode(CameraSettings.MODE_LONG));
+        modeMultiExp.setOnClickListener(v -> switchMode(CameraSettings.MODE_MULTIEXP));
+        modePano.setOnClickListener(v -> switchMode(CameraSettings.MODE_PANO));
+        modeSweep.setOnClickListener(v -> switchMode(CameraSettings.MODE_SWEEP));
         modeVideo.setOnClickListener(v -> switchMode(CameraSettings.MODE_VIDEO));
 
+        // LONG⭐ controls
+        btnLongAlgo.setOnClickListener(v -> {
+            if (isLongCapturing) return;
+            longAlgoIdx = (longAlgoIdx + 1) % LongExposureEngine.ALGO_LABELS.length;
+            refreshLongPanel();
+        });
+        btnLongDuration.setOnClickListener(v -> {
+            if (isLongCapturing) return;
+            longDurationIdx = (longDurationIdx + 1) % LongExposureEngine.DURATION_SECONDS.length;
+            refreshLongPanel();
+        });
+        btnLongIso.setOnClickListener(v -> {
+            if (isLongCapturing) return;
+            longIsoIdx = (longIsoIdx + 1) % LONG_ISOS.length;
+            refreshLongPanel();
+            applyLongExposureCameraSettings();
+        });
+        btnLongNr.setOnClickListener(v -> {
+            longNrEnabled = !longNrEnabled;
+            refreshLongPanel();
+        });
+        btnLongTimeLapse.setOnClickListener(v -> {
+            if (isLongCapturing) return;
+            longTimeLapseEnabled = !longTimeLapseEnabled;
+            refreshLongPanel();
+        });
+
+        // MULTIEXP controls
+        btnMultiBlend.setOnClickListener(v -> {
+            multiBlendIdx = (multiBlendIdx + 1) % MultiExposureProcessor.BLEND_LABELS.length;
+            multiExpProcessor.setBlendMode(multiBlendIdx);
+            refreshMultiExpPanel();
+            updateMultiExpGhost();
+        });
+        btnMultiShots.setOnClickListener(v -> {
+            multiTargetShotsIdx = (multiTargetShotsIdx + 1) % MultiExposureProcessor.SHOT_COUNTS.length;
+            refreshMultiExpPanel();
+        });
+        btnMultiGrid.setOnClickListener(v -> {
+            int next = (settings.getGridMode() + 1) % 3;
+            settings.setGridMode(next);
+            gridOverlay.setGridMode(next);
+            refreshMultiExpPanel();
+        });
+        seekMultiGhost.setOnSeekBarChangeListener(new SimpleSeek(() -> {
+            multiGhostAlpha = seekMultiGhost.getProgress() / 100f;
+            lblMultiGhost.setText("Ghost " + seekMultiGhost.getProgress() + "%");
+            if (CameraSettings.MODE_MULTIEXP.equals(currentMode)) {
+                ghostOverlay.setAlpha(multiGhostAlpha);
+            }
+        }));
+        btnMultiUndo.setOnClickListener(v -> {
+            multiExpProcessor.undo();
+            refreshMultiExpPanel();
+            updateMultiExpGhost();
+        });
+        btnMultiDone.setOnClickListener(v -> saveMultiExposure());
+
+        // PANO / SWEEP controls
+        btnPanoDir.setOnClickListener(v -> {
+            if (isSweeping || panoStitcher.getShotCount() > 0) {
+                Toast.makeText(this, Lang.t("กด RESET ก่อนเปลี่ยนทิศทางครับ", "Tap RESET before changing direction"), Toast.LENGTH_SHORT).show();
+                return;
+            }
+            panoVertical = !panoVertical;
+            panoStitcher.setVertical(panoVertical);
+            gridOverlay.setPanoGuide(true, panoVertical);
+            refreshPanoPanel();
+        });
+        btnPanoReset.setOnClickListener(v -> resetPanoOrSweep());
+        btnPanoDone.setOnClickListener(v -> {
+            if (CameraSettings.MODE_SWEEP.equals(currentMode)) finishSweepPanorama();
+            else finishMultiShotPanorama();
+        });
+
         // Zoom quick buttons (verified T951K 1.0x - 6.0x range)
-        zoom1.setOnClickListener(v -> setZoomRatio(1.0f));
-        zoom2.setOnClickListener(v -> setZoomRatio(2.0f));
-        zoom3.setOnClickListener(v -> setZoomRatio(3.0f));
-        zoom6.setOnClickListener(v -> setZoomRatio(6.0f));
+        zoom1.setOnClickListener(v -> { if (!zoomLocked) setZoomRatio(1.0f); });
+        zoom2.setOnClickListener(v -> { if (!zoomLocked) setZoomRatio(2.0f); });
+        zoom3.setOnClickListener(v -> { if (!zoomLocked) setZoomRatio(3.0f); });
+        zoom6.setOnClickListener(v -> { if (!zoomLocked) setZoomRatio(6.0f); });
 
         // Shutter tap + long-press burst
         btnShutter.setOnClickListener(v -> {
             if (CameraSettings.MODE_VIDEO.equals(currentMode)) {
                 toggleRecording();
+            } else if (CameraSettings.MODE_LONG.equals(currentMode)) {
+                if (isLongCapturing) stopAndSaveLongExposure();
+                else startLongExposure();
+            } else if (CameraSettings.MODE_MULTIEXP.equals(currentMode)) {
+                captureMultiExpShot();
+            } else if (CameraSettings.MODE_PANO.equals(currentMode)) {
+                capturePanoShot();
+            } else if (CameraSettings.MODE_SWEEP.equals(currentMode)) {
+                if (isSweeping) finishSweepPanorama();
+                else startSweepPanorama();
             } else if (!isCountingDown) {
                 int timer = settings.getTimerSeconds();
                 if (timer > 0) startCountdown(timer);
@@ -426,7 +628,11 @@ public class MainActivity extends AppCompatActivity {
             }
         });
         btnShutter.setOnLongClickListener(v -> {
-            if (CameraSettings.MODE_VIDEO.equals(currentMode)) return false;
+            if (CameraSettings.MODE_VIDEO.equals(currentMode)
+                    || CameraSettings.MODE_LONG.equals(currentMode)
+                    || CameraSettings.MODE_MULTIEXP.equals(currentMode)
+                    || CameraSettings.MODE_PANO.equals(currentMode)
+                    || CameraSettings.MODE_SWEEP.equals(currentMode)) return false;
             isBursting = true;
             burstCount = 0;
             mainHandler.post(burstRunnable);
@@ -448,7 +654,7 @@ public class MainActivity extends AppCompatActivity {
                 new ScaleGestureDetector.SimpleOnScaleGestureListener() {
                     @Override
                     public boolean onScale(@NonNull ScaleGestureDetector detector) {
-                        if (camera == null) return false;
+                        if (camera == null || zoomLocked) return false;
                         ZoomState zs = camera.getCameraInfo().getZoomState().getValue();
                         float cur = zs != null ? zs.getZoomRatio() : 1f;
                         setZoomRatio(cur * detector.getScaleFactor());
@@ -744,6 +950,8 @@ public class MainActivity extends AppCompatActivity {
                 lblMacroDist.setText(macroAutoFocus ? "MACRO AF" : formatFocusLabel(macroFocusProgress, true));
             }
             applyMacroFocus();
+        } else if (CameraSettings.MODE_LONG.equals(currentMode)) {
+            applyLongExposureCameraSettings();
         } else {
             resetAutoExposureControl();
         }
@@ -880,10 +1088,24 @@ public class MainActivity extends AppCompatActivity {
     private void switchMode(String newMode) {
         if (currentMode.equals(newMode)) return;
         stopRecordingIfActive();
+        if (isLongCapturing) stopAndSaveLongExposure();
+        if (isSweeping) finishSweepPanorama();
+        setZoomLocked(false);
+        ghostOverlay.setVisibility(View.GONE);
+        ghostOverlay.setImageDrawable(null);
+        panoPreviewThumb.setVisibility(View.GONE);
+        panoPreviewThumb.setImageDrawable(null);
+
         currentMode = newMode;
         updateModeButtons();
         proPanel.setVisibility(CameraSettings.MODE_PRO.equals(newMode) ? View.VISIBLE : View.GONE);
         macroPanel.setVisibility(CameraSettings.MODE_MACRO.equals(newMode) ? View.VISIBLE : View.GONE);
+        longPanel.setVisibility(CameraSettings.MODE_LONG.equals(newMode) ? View.VISIBLE : View.GONE);
+        multiExpPanel.setVisibility(CameraSettings.MODE_MULTIEXP.equals(newMode) ? View.VISIBLE : View.GONE);
+        boolean isPanoOrSweep = CameraSettings.MODE_PANO.equals(newMode) || CameraSettings.MODE_SWEEP.equals(newMode);
+        panoPanel.setVisibility(isPanoOrSweep ? View.VISIBLE : View.GONE);
+        gridOverlay.setPanoGuide(isPanoOrSweep, panoVertical);
+
         btnShutter.setBackgroundResource(
                 CameraSettings.MODE_VIDEO.equals(newMode) ? R.drawable.bg_shutter_video : R.drawable.bg_shutter_photo
         );
@@ -895,18 +1117,37 @@ public class MainActivity extends AppCompatActivity {
             Toast.makeText(this, Lang.t("ACTION: ล็อกชัตเตอร์ไว 1/500s + ปิด NR/Edge", "ACTION: Fast 1/500s shutter + NR/Edge OFF"), Toast.LENGTH_SHORT).show();
         } else if (CameraSettings.MODE_MACRO.equals(newMode)) {
             Toast.makeText(this, Lang.t("SUPER MACRO: เลื่อนสไลเดอร์ปรับระยะโฟกัสใกล้สุดได้เลย", "SUPER MACRO: Drag slider to tune closest focus distance"), Toast.LENGTH_SHORT).show();
+        } else if (CameraSettings.MODE_LONG.equals(newMode)) {
+            refreshLongPanel();
+            Toast.makeText(this, Lang.t("LONG⭐: ล็อกโฟกัส ∞ อัตโนมัติ (สูงสุด 60 นาที + Time-Lapse MP4)", "LONG⭐: Auto ∞ focus lock (up to 60 min + Time-Lapse MP4)"), Toast.LENGTH_SHORT).show();
+        } else if (CameraSettings.MODE_MULTIEXP.equals(newMode)) {
+            multiExpProcessor.clear();
+            multiExpProcessor.setBlendMode(multiBlendIdx);
+            if (settings.getGridMode() == CameraSettings.GRID_OFF) {
+                settings.setGridMode(CameraSettings.GRID_9X9);
+                gridOverlay.setGridMode(CameraSettings.GRID_9X9);
+            }
+            refreshMultiExpPanel();
+            Toast.makeText(this, Lang.t("MULTIEXP: กดถ่ายซ้อนตามจำนวนช็อต (สลับเส้นกะ 9×9 ได้)", "MULTIEXP: Shoot multiple frames (supports 9×9 grid)"), Toast.LENGTH_SHORT).show();
+        } else if (isPanoOrSweep) {
+            panoStitcher.reset();
+            panoStitcher.setVertical(panoVertical);
+            refreshPanoPanel();
+            Toast.makeText(this, Lang.t("ซูมได้ก่อนเริ่ม — ระบบจะล็อกซูมอัตโนมัติระหว่างถ่าย", "Adjust zoom before start — auto-locked during capture"), Toast.LENGTH_SHORT).show();
         }
         cancelPendingZoomRestore();
         bindCamera();
     }
 
     private void updateModeButtons() {
-        TextView[] all = {modeFast, modeAction, modeMacro, modeHdr, modeNight, modePro, modeVideo};
+        TextView[] all = {modeFast, modeAction, modeMacro, modeHdr, modeNight, modePro, modeLong, modeMultiExp, modePano, modeSweep, modeVideo};
         String[] keys = {CameraSettings.MODE_FAST, CameraSettings.MODE_ACTION, CameraSettings.MODE_MACRO,
-                CameraSettings.MODE_HDR, CameraSettings.MODE_NIGHT, CameraSettings.MODE_PRO, CameraSettings.MODE_VIDEO};
+                CameraSettings.MODE_HDR, CameraSettings.MODE_NIGHT, CameraSettings.MODE_PRO,
+                CameraSettings.MODE_LONG, CameraSettings.MODE_MULTIEXP, CameraSettings.MODE_PANO,
+                CameraSettings.MODE_SWEEP, CameraSettings.MODE_VIDEO};
         for (int i = 0; i < all.length; i++) {
             boolean active = currentMode.equals(keys[i]);
-            if (active && (CameraSettings.MODE_HDR.equals(keys[i]) || CameraSettings.MODE_MACRO.equals(keys[i]))) {
+            if (active && (CameraSettings.MODE_HDR.equals(keys[i]) || CameraSettings.MODE_MACRO.equals(keys[i]) || CameraSettings.MODE_LONG.equals(keys[i]))) {
                 all[i].setBackgroundResource(R.drawable.bg_pill_hdr);
                 all[i].setTextColor(0xFF000000);
             } else if (active) {
@@ -914,8 +1155,9 @@ public class MainActivity extends AppCompatActivity {
                 all[i].setTextColor(0xFFFFFFFF);
             } else {
                 all[i].setBackgroundResource(R.drawable.bg_pill);
-                int txtCol = (CameraSettings.MODE_HDR.equals(keys[i]) || CameraSettings.MODE_MACRO.equals(keys[i])) ? 0xFFFBBF24
-                        : CameraSettings.MODE_ACTION.equals(keys[i]) ? 0xFF22C55E : 0xFFFFFFFF;
+                int txtCol = (CameraSettings.MODE_HDR.equals(keys[i]) || CameraSettings.MODE_MACRO.equals(keys[i]) || CameraSettings.MODE_LONG.equals(keys[i])) ? 0xFFFBBF24
+                        : (CameraSettings.MODE_ACTION.equals(keys[i]) || CameraSettings.MODE_PANO.equals(keys[i]) || CameraSettings.MODE_SWEEP.equals(keys[i])) ? 0xFF22C55E
+                        : CameraSettings.MODE_MULTIEXP.equals(keys[i]) ? 0xFF4F8CFF : 0xFFFFFFFF;
                 all[i].setTextColor(txtCol);
             }
         }
@@ -1402,7 +1644,7 @@ public class MainActivity extends AppCompatActivity {
                 "Night Shadow Lift: " + (settings.isNightLiftEnabled() ? "ON" : "OFF"),
                 "JPEG Quality: " + settings.getJpegQuality() + "%",
                 "Video Resolution: " + (settings.isVideo4k() ? "4K UHD" : "1080p FHD"),
-                Lang.t("เส้นตาราง Rule-of-Thirds: ", "Rule-of-Thirds Grid: ") + (settings.isGridEnabled() ? "ON" : "OFF"),
+                Lang.t("เส้นตาราง (Grid): ", "Composition Grid: ") + settings.getGridLabel(),
                 Lang.t("แสดงแถบความเร็ว HUD: ", "Speed Telemetry HUD: ") + (settings.isHudEnabled() ? "ON" : "OFF"),
                 Lang.t("ปุ่มลด/เพิ่มเสียงถ่ายภาพ: ", "Volume Keys Shutter: ") + (settings.isVolumeShutterEnabled() ? "ON" : "OFF"),
                 Lang.t("สั่นตอนกดชัตเตอร์ (Haptic): ", "Shutter Haptic Feedback: ") + (settings.isHapticEnabled() ? "ON" : "OFF"),
@@ -1450,7 +1692,12 @@ public class MainActivity extends AppCompatActivity {
                             break;
                         }
                         case 9: settings.setVideo4k(!settings.isVideo4k()); if (CameraSettings.MODE_VIDEO.equals(currentMode)) bindCamera(); break;
-                        case 10: settings.setGridEnabled(!settings.isGridEnabled()); gridOverlay.setShowGrid(settings.isGridEnabled()); break;
+                        case 10: {
+                            int next = (settings.getGridMode() + 1) % 3;
+                            settings.setGridMode(next);
+                            gridOverlay.setGridMode(next);
+                            break;
+                        }
                         case 11: settings.setHudEnabled(!settings.isHudEnabled()); updateHud("HUD"); break;
                         case 12: settings.setVolumeShutterEnabled(!settings.isVolumeShutterEnabled()); break;
                         case 13: settings.setHapticEnabled(!settings.isHapticEnabled()); break;
@@ -1703,10 +1950,441 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    // =========================================================================
+    // LONG⭐ (Long Exposure, ∞ Focus, up to 60 min + 4 Algos + Time-Lapse MP4)
+    // =========================================================================
+
+    private void applyLongExposureCameraSettings() {
+        if (camera == null) return;
+        try {
+            CaptureRequestOptions.Builder b = new CaptureRequestOptions.Builder();
+            b.setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF);
+            b.setCaptureRequestOption(CaptureRequest.LENS_FOCUS_DISTANCE, 0.0f); // true ∞ infinity focus
+            b.setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF);
+            long expNs = 400_000_000L; // max hardware shutter (0.40s on T951K)
+            if (expRange != null) expNs = Math.max(expRange.getLower(), Math.min(expRange.getUpper(), expNs));
+            int iso = LONG_ISOS[longIsoIdx];
+            if (isoRange != null) iso = Math.max(isoRange.getLower(), Math.min(isoRange.getUpper(), iso));
+            b.setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, expNs);
+            b.setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY, iso);
+            b.setCaptureRequestOption(CaptureRequest.NOISE_REDUCTION_MODE, CaptureRequest.NOISE_REDUCTION_MODE_OFF);
+            b.setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_AUTO);
+            Camera2CameraControl.from(camera.getCameraControl()).setCaptureRequestOptions(b.build());
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void refreshLongPanel() {
+        if (btnLongAlgo == null) return;
+        btnLongAlgo.setText("ALGO: " + LongExposureEngine.ALGO_LABELS[longAlgoIdx]);
+        btnLongDuration.setText("⏱ " + LongExposureEngine.DURATION_LABELS[longDurationIdx]);
+        btnLongIso.setText("ISO " + LONG_ISOS[longIsoIdx]);
+        btnLongNr.setText("NR: " + (longNrEnabled ? "ON" : "OFF"));
+        btnLongNr.setBackgroundResource(longNrEnabled ? R.drawable.bg_pill_active : R.drawable.bg_pill);
+        btnLongTimeLapse.setText("🎬 TL: " + (longTimeLapseEnabled ? "ON" : "OFF"));
+        btnLongTimeLapse.setBackgroundResource(longTimeLapseEnabled ? R.drawable.bg_pill_hdr : R.drawable.bg_pill);
+        btnLongTimeLapse.setTextColor(longTimeLapseEnabled ? 0xFF000000 : 0xB3C0C8D4);
+        long targetSec = LongExposureEngine.DURATION_SECONDS[longDurationIdx];
+        updateLongStatusText(isLongCapturing ? (SystemClock.elapsedRealtime() - longStartElapsed) / 1000L : 0L, targetSec);
+    }
+
+    private void updateLongStatusText(long elapsedSec, long targetSec) {
+        String eStr = formatDuration(elapsedSec);
+        String tStr = formatDuration(targetSec);
+        lblLongStatus.setText("LONG⭐ ∞ • " + eStr + " / " + tStr + " • " + longEngine.getFrameCount() + "f");
+    }
+
+    private String formatDuration(long sec) {
+        if (sec >= 3600) {
+            return String.format(Locale.US, "%d:%02d:%02d", sec / 3600, (sec % 3600) / 60, sec % 60);
+        }
+        return String.format(Locale.US, "%02d:%02d", sec / 60, sec % 60);
+    }
+
+    private void startLongExposure() {
+        if (imageCapture == null || isLongCapturing) return;
+        applyLongExposureCameraSettings();
+        longEngine.start(longAlgoIdx);
+        isLongCapturing = true;
+        longStartElapsed = SystemClock.elapsedRealtime();
+        lastLongTlMs = 0L;
+        lastLongPreviewMs = 0L;
+        btnShutter.setBackgroundResource(R.drawable.bg_shutter_recording);
+        ghostOverlay.setVisibility(View.VISIBLE);
+        ghostOverlay.setAlpha(0.75f);
+        if (longTimeLapseEnabled) {
+            ioExecutor.execute(() -> longEngine.startTimeLapse(MainActivity.this, 1280, 960));
+        }
+        Toast.makeText(this, Lang.t("เริ่ม LONG⭐ (กดชัตเตอร์อีกครั้งเพื่อหยุดและบันทึก)", "LONG⭐ started (tap shutter again to stop & save)"), Toast.LENGTH_SHORT).show();
+        mainHandler.post(longTimerRunnable);
+        captureLongLoopStep();
+    }
+
+    private void captureLongLoopStep() {
+        if (!isLongCapturing || imageCapture == null) return;
+        imageCapture.takePicture(ioExecutor, new ImageCapture.OnImageCapturedCallback() {
+            @Override
+            public void onCaptureSuccess(@NonNull ImageProxy image) {
+                Bitmap bmp = imageProxyToBitmap(image);
+                image.close();
+                if (bmp != null && isLongCapturing) {
+                    longEngine.addFrame(bmp);
+                    long now = SystemClock.elapsedRealtime();
+                    long targetSec = LongExposureEngine.DURATION_SECONDS[longDurationIdx];
+                    long tlIntervalMs = targetSec <= 60 ? 1000L : targetSec <= 300 ? 2000L : targetSec <= 1800 ? 5000L : 10000L;
+
+                    if (now - lastLongPreviewMs >= 1200L) {
+                        lastLongPreviewMs = now;
+                        Bitmap prev = longEngine.buildPreviewBitmap();
+                        if (prev != null) {
+                            runOnUiThread(() -> {
+                                if (isLongCapturing) ghostOverlay.setImageBitmap(prev);
+                                else prev.recycle();
+                            });
+                        }
+                    }
+                    if (longTimeLapseEnabled && (now - lastLongTlMs >= tlIntervalMs)) {
+                        lastLongTlMs = now;
+                        Bitmap tlFrame = longEngine.buildPreviewBitmap();
+                        if (tlFrame != null) {
+                            longEngine.appendTimeLapseFrame(tlFrame);
+                            tlFrame.recycle();
+                        }
+                    }
+                    bmp.recycle();
+                }
+                if (isLongCapturing) {
+                    runOnUiThread(() -> captureLongLoopStep());
+                }
+            }
+
+            @Override
+            public void onError(@NonNull ImageCaptureException exc) {
+                if (isLongCapturing) {
+                    mainHandler.postDelayed(() -> captureLongLoopStep(), 250L);
+                }
+            }
+        });
+    }
+
+    private void stopAndSaveLongExposure() {
+        if (!isLongCapturing) return;
+        isLongCapturing = false;
+        mainHandler.removeCallbacks(longTimerRunnable);
+        btnShutter.setBackgroundResource(R.drawable.bg_shutter_photo);
+        updateHud("SAVING LONG⭐...");
+
+        final boolean saveNr = longNrEnabled;
+        final boolean saveTl = longTimeLapseEnabled;
+        ioExecutor.execute(() -> {
+            Bitmap result = longEngine.finalizeBitmap(saveNr);
+            Uri tlUri = saveTl ? longEngine.stopTimeLapse(true) : null;
+            Uri imgUri = null;
+            if (result != null) {
+                if (watermark.isEnabled()) {
+                    Bitmap stamped = watermark.apply(result);
+                    if (stamped != result && !result.isRecycled()) result.recycle();
+                    result = stamped;
+                }
+                String name = "FCX_LONG_" + LongExposureEngine.ALGO_LABELS[longAlgoIdx] + "_"
+                        + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(System.currentTimeMillis()) + ".jpg";
+                imgUri = saveBitmapToGallery(result, name);
+                result.recycle();
+            }
+            final Uri finalImgUri = imgUri;
+            final Uri finalTlUri = tlUri;
+            runOnUiThread(() -> {
+                ghostOverlay.setVisibility(View.GONE);
+                ghostOverlay.setImageDrawable(null);
+                if (finalImgUri != null) {
+                    lastSavedUri = finalImgUri;
+                    thumbView.setImageURI(null);
+                    thumbView.setImageURI(finalImgUri);
+                    String msg = Lang.t("บันทึก LONG⭐ สำเร็จ", "LONG⭐ saved");
+                    if (finalTlUri != null) msg += Lang.t(" + Time-Lapse MP4!", " + Time-Lapse MP4!");
+                    Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+                }
+                updateHud("LONG⭐ OK");
+                refreshLongPanel();
+            });
+        });
+    }
+
+    // =========================================================================
+    // MULTIEXP (Multiple Exposure + 9×9 Grid + Ghost Overlay)
+    // =========================================================================
+
+    private void refreshMultiExpPanel() {
+        if (lblMultiStatus == null) return;
+        int target = MultiExposureProcessor.SHOT_COUNTS[multiTargetShotsIdx];
+        lblMultiStatus.setText("MULTIEXP • " + multiExpProcessor.getShotCount() + " / " + target + " shots");
+        btnMultiBlend.setText(MultiExposureProcessor.BLEND_LABELS[multiBlendIdx]);
+        btnMultiShots.setText(target + " SHOTS");
+        btnMultiGrid.setText("GRID " + settings.getGridLabel());
+        lblMultiGhost.setText("Ghost " + seekMultiGhost.getProgress() + "%");
+    }
+
+    private void captureMultiExpShot() {
+        if (imageCapture == null) return;
+        triggerShutterFeedback();
+        updateHud("MULTIEXP...");
+        imageCapture.takePicture(ioExecutor, new ImageCapture.OnImageCapturedCallback() {
+            @Override
+            public void onCaptureSuccess(@NonNull ImageProxy image) {
+                Bitmap bmp = imageProxyToBitmap(image);
+                image.close();
+                if (bmp != null) {
+                    multiExpProcessor.addShot(bmp);
+                    bmp.recycle();
+                }
+                runOnUiThread(() -> {
+                    refreshMultiExpPanel();
+                    updateMultiExpGhost();
+                    int target = MultiExposureProcessor.SHOT_COUNTS[multiTargetShotsIdx];
+                    if (multiExpProcessor.getShotCount() >= target) {
+                        saveMultiExposure();
+                    } else {
+                        updateHud("SHOT " + multiExpProcessor.getShotCount() + "/" + target);
+                    }
+                });
+            }
+
+            @Override
+            public void onError(@NonNull ImageCaptureException exc) {
+                runOnUiThread(() -> Toast.makeText(MainActivity.this, "MULTIEXP Error: " + exc.getMessage(), Toast.LENGTH_SHORT).show());
+            }
+        });
+    }
+
+    private void updateMultiExpGhost() {
+        if (multiExpProcessor.getShotCount() == 0) {
+            ghostOverlay.setVisibility(View.GONE);
+            ghostOverlay.setImageDrawable(null);
+            return;
+        }
+        ioExecutor.execute(() -> {
+            Bitmap comp = multiExpProcessor.buildComposite();
+            runOnUiThread(() -> {
+                if (comp != null && CameraSettings.MODE_MULTIEXP.equals(currentMode)) {
+                    ghostOverlay.setAlpha(multiGhostAlpha);
+                    ghostOverlay.setImageBitmap(comp);
+                    ghostOverlay.setVisibility(View.VISIBLE);
+                }
+            });
+        });
+    }
+
+    private void saveMultiExposure() {
+        if (multiExpProcessor.getShotCount() == 0) {
+            Toast.makeText(this, Lang.t("ยังไม่ได้ถ่ายภาพครับ", "No shots captured yet"), Toast.LENGTH_SHORT).show();
+            return;
+        }
+        updateHud("MERGING...");
+        ioExecutor.execute(() -> {
+            Bitmap comp = multiExpProcessor.buildComposite();
+            Uri uri = null;
+            if (comp != null) {
+                if (watermark.isEnabled()) {
+                    Bitmap stamped = watermark.apply(comp);
+                    if (stamped != comp && !comp.isRecycled()) comp.recycle();
+                    comp = stamped;
+                }
+                String name = "FCX_MULTIEXP_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(System.currentTimeMillis()) + ".jpg";
+                uri = saveBitmapToGallery(comp, name);
+                comp.recycle();
+            }
+            multiExpProcessor.clear();
+            final Uri finalUri = uri;
+            runOnUiThread(() -> {
+                ghostOverlay.setVisibility(View.GONE);
+                ghostOverlay.setImageDrawable(null);
+                refreshMultiExpPanel();
+                if (finalUri != null) {
+                    lastSavedUri = finalUri;
+                    thumbView.setImageURI(null);
+                    thumbView.setImageURI(finalUri);
+                    Toast.makeText(this, Lang.t("บันทึก MULTIEXP สำเร็จ!", "MULTIEXP saved!"), Toast.LENGTH_SHORT).show();
+                }
+                updateHud("MULTIEXP OK");
+            });
+        });
+    }
+
+    // =========================================================================
+    // PANO (Multi-Shot) & SWEEP (Continuous Sweep) Panorama (H & V, Zoom-Locked)
+    // =========================================================================
+
+    private void setZoomLocked(boolean locked) {
+        this.zoomLocked = locked;
+        float alpha = locked ? 0.4f : 1.0f;
+        if (seekZoomDial != null) {
+            seekZoomDial.setEnabled(!locked);
+            seekZoomDial.setAlpha(alpha);
+        }
+        if (zoom1 != null) zoom1.setAlpha(alpha);
+        if (zoom2 != null) zoom2.setAlpha(alpha);
+        if (zoom3 != null) zoom3.setAlpha(alpha);
+        if (zoom6 != null) zoom6.setAlpha(alpha);
+    }
+
+    private void refreshPanoPanel() {
+        if (lblPanoStatus == null) return;
+        boolean isSweep = CameraSettings.MODE_SWEEP.equals(currentMode);
+        String dir = panoVertical ? "↕ VERTICAL" : "↔ HORIZONTAL";
+        btnPanoDir.setText(dir);
+        btnPanoDone.setText(isSweep ? "STOP" : "STITCH");
+        if (isSweep) {
+            int pct = Math.round(panoStitcher.getSweepProgress() * 100f);
+            lblPanoStatus.setText("SWEEP " + (panoVertical ? "↕ " : "↔ ")
+                    + (isSweeping ? (pct + "% • " + panoStitcher.getSweepCount() + " strips (LOCKED)")
+                    : Lang.t("พร้อม — ซูมได้ก่อนเริ่ม", "Ready — zoom before start")));
+        } else {
+            int count = panoStitcher.getShotCount();
+            lblPanoStatus.setText("PANO " + (panoVertical ? "↕ " : "↔ ")
+                    + (count == 0 ? Lang.t("พร้อม — ซูมได้ก่อนเริ่ม", "Ready — zoom before start")
+                    : (count + " shots (ZOOM LOCKED)")));
+        }
+    }
+
+    private void resetPanoOrSweep() {
+        if (isSweeping) {
+            isSweeping = false;
+            mainHandler.removeCallbacks(sweepTickRunnable);
+            btnShutter.setBackgroundResource(R.drawable.bg_shutter_photo);
+        }
+        panoStitcher.reset();
+        setZoomLocked(false);
+        ghostOverlay.setVisibility(View.GONE);
+        ghostOverlay.setImageDrawable(null);
+        panoPreviewThumb.setVisibility(View.GONE);
+        panoPreviewThumb.setImageDrawable(null);
+        refreshPanoPanel();
+    }
+
+    private void capturePanoShot() {
+        if (imageCapture == null) return;
+        triggerShutterFeedback();
+        setZoomLocked(true); // Lock zoom as soon as shot 1 begins
+        updateHud("PANO SHOT...");
+        imageCapture.takePicture(ioExecutor, new ImageCapture.OnImageCapturedCallback() {
+            @Override
+            public void onCaptureSuccess(@NonNull ImageProxy image) {
+                Bitmap bmp = imageProxyToBitmap(image);
+                image.close();
+                if (bmp != null) {
+                    panoStitcher.addMultiShot(bmp);
+                    bmp.recycle();
+                }
+                Bitmap ghost = panoStitcher.getLastShotEdgeGhost();
+                Bitmap preview = panoStitcher.getShotCount() >= 2 ? panoStitcher.stitchMultiShot() : null;
+                runOnUiThread(() -> {
+                    refreshPanoPanel();
+                    if (ghost != null && CameraSettings.MODE_PANO.equals(currentMode)) {
+                        ghostOverlay.setAlpha(0.32f);
+                        ghostOverlay.setImageBitmap(ghost);
+                        ghostOverlay.setVisibility(View.VISIBLE);
+                    }
+                    if (preview != null && CameraSettings.MODE_PANO.equals(currentMode)) {
+                        panoPreviewThumb.setVisibility(View.VISIBLE);
+                        panoPreviewThumb.setImageBitmap(preview);
+                    }
+                    updateHud("PANO " + panoStitcher.getShotCount() + " SHOTS");
+                });
+            }
+
+            @Override
+            public void onError(@NonNull ImageCaptureException exc) {
+                runOnUiThread(() -> Toast.makeText(MainActivity.this, "PANO Error: " + exc.getMessage(), Toast.LENGTH_SHORT).show());
+            }
+        });
+    }
+
+    private void finishMultiShotPanorama() {
+        if (panoStitcher.getShotCount() < 2) {
+            Toast.makeText(this, Lang.t("ต้องถ่ายอย่างน้อย 2 ช็อตเพื่อประกอบภาพครับ", "Capture at least 2 shots to stitch"), Toast.LENGTH_SHORT).show();
+            return;
+        }
+        updateHud("STITCHING...");
+        ioExecutor.execute(() -> {
+            Bitmap stitched = panoStitcher.stitchMultiShot();
+            Uri uri = null;
+            if (stitched != null) {
+                if (watermark.isEnabled()) {
+                    Bitmap stamped = watermark.apply(stitched);
+                    if (stamped != stitched && !stitched.isRecycled()) stitched.recycle();
+                    stitched = stamped;
+                }
+                String name = "FCX_PANO_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(System.currentTimeMillis()) + ".jpg";
+                uri = saveBitmapToGallery(stitched, name);
+                stitched.recycle();
+            }
+            final Uri finalUri = uri;
+            runOnUiThread(() -> {
+                resetPanoOrSweep();
+                if (finalUri != null) {
+                    lastSavedUri = finalUri;
+                    thumbView.setImageURI(null);
+                    thumbView.setImageURI(finalUri);
+                    Toast.makeText(this, Lang.t("ประกอบภาพ PANO สำเร็จ!", "Panorama saved!"), Toast.LENGTH_SHORT).show();
+                }
+                updateHud("PANO OK");
+            });
+        });
+    }
+
+    private void startSweepPanorama() {
+        panoStitcher.reset();
+        panoStitcher.setVertical(panoVertical);
+        setZoomLocked(true); // Lock zoom during sweep
+        isSweeping = true;
+        btnShutter.setBackgroundResource(R.drawable.bg_shutter_recording);
+        refreshPanoPanel();
+        Toast.makeText(this, Lang.t("กวาดกล้องช้าๆ อย่างสม่ำเสมอ (กดชัตเตอร์อีกครั้งเมื่อเสร็จ)", "Pan steadily (tap shutter again when done)"), Toast.LENGTH_SHORT).show();
+        mainHandler.post(sweepTickRunnable);
+    }
+
+    private void finishSweepPanorama() {
+        if (!isSweeping) return;
+        isSweeping = false;
+        mainHandler.removeCallbacks(sweepTickRunnable);
+        btnShutter.setBackgroundResource(R.drawable.bg_shutter_photo);
+        updateHud("SAVING SWEEP...");
+        ioExecutor.execute(() -> {
+            Bitmap res = panoStitcher.getSweepResult();
+            Uri uri = null;
+            if (res != null) {
+                if (watermark.isEnabled()) {
+                    Bitmap stamped = watermark.apply(res);
+                    if (stamped != res && !res.isRecycled()) res.recycle();
+                    res = stamped;
+                }
+                String name = "FCX_SWEEP_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(System.currentTimeMillis()) + ".jpg";
+                uri = saveBitmapToGallery(res, name);
+                res.recycle();
+            }
+            final Uri finalUri = uri;
+            runOnUiThread(() -> {
+                resetPanoOrSweep();
+                if (finalUri != null) {
+                    lastSavedUri = finalUri;
+                    thumbView.setImageURI(null);
+                    thumbView.setImageURI(finalUri);
+                    Toast.makeText(this, Lang.t("บันทึก SWEEP Panorama สำเร็จ!", "Sweep Panorama saved!"), Toast.LENGTH_SHORT).show();
+                }
+                updateHud("SWEEP OK");
+            });
+        });
+    }
+
     @Override
     protected void onDestroy() {
         super.onDestroy();
         mainHandler.removeCallbacksAndMessages(null);
+        if (isLongCapturing) isLongCapturing = false;
+        if (isSweeping) isSweeping = false;
+        longEngine.release();
+        multiExpProcessor.clear();
+        panoStitcher.reset();
         stopRecordingIfActive();
         if (ioExecutor != null) ioExecutor.shutdown();
     }

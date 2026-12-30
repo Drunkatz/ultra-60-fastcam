@@ -14,7 +14,15 @@ public final class CameraSettings {
     public static final String MODE_NIGHT = "NIGHT";
     public static final String MODE_RAW = "RAW";
     public static final String MODE_PRO = "PRO";
+    public static final String MODE_LONG = "LONG";
+    public static final String MODE_MULTIEXP = "MULTIEXP";
+    public static final String MODE_PANO = "PANO";
+    public static final String MODE_SWEEP = "SWEEP";
     public static final String MODE_VIDEO = "VIDEO";
+
+    public static final int GRID_OFF = 0;
+    public static final int GRID_3X3 = 1;
+    public static final int GRID_9X9 = 2;
 
     public static final int NR_FAST = CaptureRequest.NOISE_REDUCTION_MODE_FAST;
     public static final int NR_OFF = CaptureRequest.NOISE_REDUCTION_MODE_OFF;
@@ -57,8 +65,21 @@ public final class CameraSettings {
     public int getJpegQuality() { return sp.getInt("jpeg_q", 90); }
     public void setJpegQuality(int v) { sp.edit().putInt("jpeg_q", Math.max(70, Math.min(100, v))).apply(); }
 
-    public boolean isGridEnabled() { return sp.getBoolean("grid", true); }
-    public void setGridEnabled(boolean v) { sp.edit().putBoolean("grid", v).apply(); }
+    public int getGridMode() {
+        if (sp.contains("grid_mode")) return sp.getInt("grid_mode", GRID_3X3);
+        return sp.getBoolean("grid", true) ? GRID_3X3 : GRID_OFF;
+    }
+    public void setGridMode(int mode) {
+        sp.edit().putInt("grid_mode", mode).putBoolean("grid", mode != GRID_OFF).apply();
+    }
+    public boolean isGridEnabled() { return getGridMode() != GRID_OFF; }
+    public void setGridEnabled(boolean v) { setGridMode(v ? GRID_3X3 : GRID_OFF); }
+    public String getGridLabel() {
+        int m = getGridMode();
+        if (m == GRID_9X9) return "9×9";
+        if (m == GRID_3X3) return "3×3";
+        return "OFF";
+    }
 
     public boolean isVolumeShutterEnabled() { return sp.getBoolean("vol_shutter", true); }
     public void setVolumeShutterEnabled(boolean v) { sp.edit().putBoolean("vol_shutter", v).apply(); }

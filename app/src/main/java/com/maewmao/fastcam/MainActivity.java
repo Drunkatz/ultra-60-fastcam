@@ -216,6 +216,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        Lang.init(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         setContentView(R.layout.activity_main);
 
@@ -308,6 +309,7 @@ public class MainActivity extends AppCompatActivity {
         lblFocus = findViewById(R.id.lblFocus);
         btnWb = findViewById(R.id.btnWb);
         btnProReset = findViewById(R.id.btnProReset);
+        btnProReset.setText(Lang.t("รีเซ็ต Auto", "Reset Auto"));
         seekEv = findViewById(R.id.seekEv);
         seekIso = findViewById(R.id.seekIso);
         seekShutter = findViewById(R.id.seekShutter);
@@ -367,7 +369,7 @@ public class MainActivity extends AppCompatActivity {
         });
         btnHdrFmt.setOnClickListener(v -> {
             if (!ultraHdrSupported) {
-                Toast.makeText(this, "เครื่องนี้ไม่เปิด Ultra HDR — ใช้โหมด HDR (3-frame EV Bracket) แทนได้เลยครับ", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, Lang.t("เครื่องนี้ไม่เปิด Ultra HDR — ใช้โหมด HDR (3-frame EV Bracket) แทนได้เลยครับ", "Ultra HDR not exposed — use HDR (3-frame EV Bracket) mode instead"), Toast.LENGTH_SHORT).show();
                 return;
             }
             int next = settings.getOutputFormat() == CameraSettings.FMT_JPEG
@@ -431,7 +433,7 @@ public class MainActivity extends AppCompatActivity {
                 if (isBursting) {
                     isBursting = false;
                     mainHandler.removeCallbacks(burstRunnable);
-                    Toast.makeText(this, "Burst: " + burstCount + " ช็อต", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, "Burst: " + burstCount + Lang.t(" ช็อต", " shots"), Toast.LENGTH_SHORT).show();
                 }
             }
             return false;
@@ -539,7 +541,7 @@ public class MainActivity extends AppCompatActivity {
         if (requestCode == REQ_PERMS && hasCameraPermission()) {
             initCameraProvider();
         } else {
-            Toast.makeText(this, "กรุณาอนุญาตสิทธิ์กล้องเพื่อใช้งาน FastCam X", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, Lang.t("กรุณาอนุญาตสิทธิ์กล้องเพื่อใช้งาน Ultra 60 Fastcam", "Please grant camera permission to use Ultra 60 Fastcam"), Toast.LENGTH_LONG).show();
         }
     }
 
@@ -558,7 +560,7 @@ public class MainActivity extends AppCompatActivity {
                     bindCamera();
                 }, ContextCompat.getMainExecutor(this));
             } catch (Exception e) {
-                Toast.makeText(this, "เปิด CameraX ไม่สำเร็จ: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                Toast.makeText(this, Lang.t("เปิด CameraX ไม่สำเร็จ: ", "Failed to start CameraX: ") + e.getMessage(), Toast.LENGTH_LONG).show();
             }
         }, ContextCompat.getMainExecutor(this));
     }
@@ -687,7 +689,7 @@ public class MainActivity extends AppCompatActivity {
             refreshTopBar();
             updateHud("READY");
         } catch (Exception e) {
-            Toast.makeText(this, "สลับโหมดไม่สำเร็จ: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, Lang.t("สลับโหมดไม่สำเร็จ: ", "Failed to switch mode: ") + e.getMessage(), Toast.LENGTH_SHORT).show();
             if (!CameraSettings.MODE_FAST.equals(currentMode)) {
                 currentMode = CameraSettings.MODE_FAST;
                 updateModeButtons();
@@ -870,13 +872,13 @@ public class MainActivity extends AppCompatActivity {
                 CameraSettings.MODE_VIDEO.equals(newMode) ? R.drawable.bg_shutter_video : R.drawable.bg_shutter_photo
         );
         if (CameraSettings.MODE_HDR.equals(newMode) && !hdrExtAvail) {
-            Toast.makeText(this, "In-App HDR Fusion: ถ่าย 3 เฟรม ±" + settings.getHdrEvStep() + " EV แล้วรวมภาพอัตโนมัติ", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, Lang.t("In-App HDR Fusion: ถ่าย 3 เฟรม ±", "In-App HDR Fusion: 3 frames ±") + settings.getHdrEvStep() + Lang.t(" EV แล้วรวมภาพอัตโนมัติ", " EV merged automatically"), Toast.LENGTH_SHORT).show();
         } else if (CameraSettings.MODE_NIGHT.equals(newMode) && !nightExtAvail) {
-            Toast.makeText(this, "In-App Night Stack: รวม " + settings.getNightFrames() + " เฟรม + OIS ลด noise", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, Lang.t("In-App Night Stack: รวม ", "In-App Night Stack: ") + settings.getNightFrames() + Lang.t(" เฟรม + OIS ลด noise", " frames + OIS noise reduction"), Toast.LENGTH_SHORT).show();
         } else if (CameraSettings.MODE_ACTION.equals(newMode)) {
-            Toast.makeText(this, "ACTION: ล็อกชัตเตอร์ไว 1/500s + ปิด NR/Edge", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, Lang.t("ACTION: ล็อกชัตเตอร์ไว 1/500s + ปิด NR/Edge", "ACTION: Fast 1/500s shutter + NR/Edge OFF"), Toast.LENGTH_SHORT).show();
         } else if (CameraSettings.MODE_MACRO.equals(newMode)) {
-            Toast.makeText(this, "SUPER MACRO: เลื่อนสไลเดอร์ปรับระยะโฟกัสใกล้สุดได้เลย", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, Lang.t("SUPER MACRO: เลื่อนสไลเดอร์ปรับระยะโฟกัสใกล้สุดได้เลย", "SUPER MACRO: Drag slider to tune closest focus distance"), Toast.LENGTH_SHORT).show();
         }
         bindCamera();
         if (CameraSettings.MODE_MACRO.equals(newMode)) {
@@ -1058,7 +1060,7 @@ public class MainActivity extends AppCompatActivity {
                 @Override
                 public void onError(@NonNull ImageCaptureException exc) {
                     runOnUiThread(() ->
-                            Toast.makeText(MainActivity.this, "ถ่ายไม่สำเร็จ: " + exc.getMessage(), Toast.LENGTH_SHORT).show()
+                            Toast.makeText(MainActivity.this, Lang.t("ถ่ายไม่สำเร็จ: ", "Capture failed: ") + exc.getMessage(), Toast.LENGTH_SHORT).show()
                     );
                 }
             });
@@ -1077,7 +1079,7 @@ public class MainActivity extends AppCompatActivity {
                 Bitmap bmp = imageProxyToBitmap(image);
                 image.close();
                 if (bmp == null) {
-                    runOnUiThread(() -> Toast.makeText(MainActivity.this, "ประมวลผลภาพไม่สำเร็จ", Toast.LENGTH_SHORT).show());
+                    runOnUiThread(() -> Toast.makeText(MainActivity.this, Lang.t("ประมวลผลภาพไม่สำเร็จ", "Failed to process image"), Toast.LENGTH_SHORT).show());
                     return;
                 }
                 Bitmap stamped = watermark.apply(bmp);
@@ -1099,7 +1101,7 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void onError(@NonNull ImageCaptureException exc) {
                 runOnUiThread(() ->
-                        Toast.makeText(MainActivity.this, "ถ่ายไม่สำเร็จ: " + exc.getMessage(), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(MainActivity.this, Lang.t("ถ่ายไม่สำเร็จ: ", "Capture failed: ") + exc.getMessage(), Toast.LENGTH_SHORT).show()
                 );
             }
         });
@@ -1186,7 +1188,7 @@ public class MainActivity extends AppCompatActivity {
                         if (camera != null) camera.getCameraControl().setExposureCompensationIndex(evIndex);
                         isMultiCapturing = false;
                         updateHud("HDR ERR");
-                        Toast.makeText(MainActivity.this, "HDR ไม่สำเร็จ: " + exc.getMessage(), Toast.LENGTH_SHORT).show();
+                        Toast.makeText(MainActivity.this, Lang.t("HDR ไม่สำเร็จ: ", "HDR failed: ") + exc.getMessage(), Toast.LENGTH_SHORT).show();
                     });
                 }
             });
@@ -1262,7 +1264,7 @@ public class MainActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     isMultiCapturing = false;
                     updateHud("NIGHT ERR");
-                    Toast.makeText(MainActivity.this, "Night ไม่สำเร็จ: " + exc.getMessage(), Toast.LENGTH_SHORT).show();
+                    Toast.makeText(MainActivity.this, Lang.t("Night ไม่สำเร็จ: ", "Night stack failed: ") + exc.getMessage(), Toast.LENGTH_SHORT).show();
                 });
             }
         });
@@ -1337,9 +1339,9 @@ public class MainActivity extends AppCompatActivity {
                 mainHandler.removeCallbacks(recTimerRunnable);
                 activeRecording = null;
                 if (!fin.hasError()) {
-                    Toast.makeText(this, "บันทึกวิดีโอแล้ว: DCIM/FastCamX", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, Lang.t("บันทึกวิดีโอแล้ว: DCIM/FastCamX", "Video saved: DCIM/FastCamX"), Toast.LENGTH_SHORT).show();
                 } else {
-                    Toast.makeText(this, "วิดีโอขัดข้อง: " + fin.getError(), Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, Lang.t("วิดีโอขัดข้อง: ", "Video error: ") + fin.getError(), Toast.LENGTH_SHORT).show();
                 }
             }
         });
@@ -1368,26 +1370,26 @@ public class MainActivity extends AppCompatActivity {
 
     private void showSettingsDialog() {
         String[] items = {
-                "Zero-Shutter-Lag (ZSL หน้ากล้องที่รองรับ): " + (settings.isZslEnabled() ? "ON" : "OFF"),
+                Lang.t("Zero-Shutter-Lag (ZSL หน้ากล้องที่รองรับ): ", "Zero-Shutter-Lag (when supported): ") + (settings.isZslEnabled() ? "ON" : "OFF"),
                 "Noise Reduction: " + settings.getNrLabel(),
                 "Edge Sharpen: " + settings.getEdgeLabel(),
-                "OIS กันสั่นเลนส์: " + (settings.isOisEnabled() ? "ON" : "OFF"),
-                "HDR EV Bracket: ±" + settings.getHdrEvStep() + " (3 เฟรม)",
+                Lang.t("OIS กันสั่นเลนส์: ", "Optical Stabilization (OIS): ") + (settings.isOisEnabled() ? "ON" : "OFF"),
+                "HDR EV Bracket: ±" + settings.getHdrEvStep() + Lang.t(" (3 เฟรม)", " (3 frames)"),
                 "HDR Fusion Strength: " + Math.round(settings.getHdrStrength() * 100) + "%",
-                "Night Stack Frames: " + settings.getNightFrames() + " เฟรม",
+                "Night Stack Frames: " + settings.getNightFrames() + Lang.t(" เฟรม", " frames"),
                 "Night Shadow Lift: " + (settings.isNightLiftEnabled() ? "ON" : "OFF"),
                 "JPEG Quality: " + settings.getJpegQuality() + "%",
                 "Video Resolution: " + (settings.isVideo4k() ? "4K UHD" : "1080p FHD"),
-                "เส้นตาราง Rule-of-Thirds: " + (settings.isGridEnabled() ? "ON" : "OFF"),
-                "แสดงแถบความเร็ว HUD: " + (settings.isHudEnabled() ? "ON" : "OFF"),
-                "ปุ่มลด/เพิ่มเสียงถ่ายภาพ: " + (settings.isVolumeShutterEnabled() ? "ON" : "OFF"),
-                "สั่นตอนกดชัตเตอร์ (Haptic): " + (settings.isHapticEnabled() ? "ON" : "OFF"),
-                "💧 ลายน้ำ + Timestamp (Custom): " + (watermark.isEnabled() ? "ON" : "OFF"),
-                "🔄 เช็กอัปเดต (GitHub OTA) — v" + getAppVersion(),
-                "✨ อยากรูปสวย? เปิด Maewmao Photo Enhancer",
+                Lang.t("เส้นตาราง Rule-of-Thirds: ", "Rule-of-Thirds Grid: ") + (settings.isGridEnabled() ? "ON" : "OFF"),
+                Lang.t("แสดงแถบความเร็ว HUD: ", "Speed Telemetry HUD: ") + (settings.isHudEnabled() ? "ON" : "OFF"),
+                Lang.t("ปุ่มลด/เพิ่มเสียงถ่ายภาพ: ", "Volume Keys Shutter: ") + (settings.isVolumeShutterEnabled() ? "ON" : "OFF"),
+                Lang.t("สั่นตอนกดชัตเตอร์ (Haptic): ", "Shutter Haptic Feedback: ") + (settings.isHapticEnabled() ? "ON" : "OFF"),
+                Lang.t("💧 ลายน้ำ + Timestamp (Custom): ", "💧 Custom Watermark + Timestamp: ") + (watermark.isEnabled() ? "ON" : "OFF"),
+                Lang.t("🔄 เช็กอัปเดต (GitHub OTA) — v", "🔄 Check Update (GitHub OTA) — v") + getAppVersion(),
+                Lang.t("✨ อยากรูปสวย? เปิด Maewmao Photo Enhancer", "✨ Want prettier photos? Open Maewmao Photo Enhancer"),
         };
         new AlertDialog.Builder(this)
-                .setTitle("ตั้งค่า Ultra 60 Fastcam v" + getAppVersion() + " (TCL T951K)")
+                .setTitle(Lang.t("ตั้งค่า Ultra 60 Fastcam v", "Ultra 60 Fastcam Settings v") + getAppVersion() + " (TCL T951K)")
                 .setItems(items, (d, which) -> {
                     switch (which) {
                         case 0: settings.setZslEnabled(!settings.isZslEnabled()); bindCamera(); break;
@@ -1435,7 +1437,7 @@ public class MainActivity extends AppCompatActivity {
                             return;
                         }
                         case 15: {
-                            Toast.makeText(this, "กำลังเช็กอัปเดตจาก GitHub...", Toast.LENGTH_SHORT).show();
+                            Toast.makeText(this, Lang.t("กำลังเช็กอัปเดตจาก GitHub...", "Checking GitHub for updates..."), Toast.LENGTH_SHORT).show();
                             OtaUpdater.check(this, getAppVersion(), false);
                             return;
                         }
@@ -1446,25 +1448,25 @@ public class MainActivity extends AppCompatActivity {
                     }
                     showSettingsDialog();
                 })
-                .setPositiveButton("ปิด", null)
+                .setPositiveButton(Lang.t("ปิด", "Close"), null)
                 .show();
     }
 
     private void showWatermarkDialog() {
         String[] items = {
-                "เปิดใช้งานลายน้ำ + Timestamp: " + (watermark.isEnabled() ? "ON ✅" : "OFF"),
-                "ข้อความลายน้ำ: " + (watermark.getText().isEmpty() ? "(ไม่ใส่)" : watermark.getText()),
-                "อัปโหลดภาพโลโก้: " + (watermark.hasLogo() ? "มีโลโก้แล้ว (แตะเปลี่ยน)" : "ยังไม่ได้เลือก"),
-                "ลบรูปโลโก้ออก",
-                "รูปแบบวันที่ (DMY/YMD): " + WatermarkProcessor.DATE_LABELS[watermark.getDateFormatIdx()],
-                "ฟอนต์ (Font): " + WatermarkProcessor.FONT_LABELS[watermark.getFontIdx()],
-                "ตำแหน่งวาง: " + WatermarkProcessor.POS_LABELS[watermark.getPosIdx()],
-                "ขนาดลายน้ำ: " + watermark.getScalePct() + "%",
-                "ความทึบแสง (Opacity): " + watermark.getOpacityPct() + "%",
-                "แถบพื้นหลังสีดำอ่านง่าย: " + (watermark.isDarkBgEnabled() ? "ON" : "OFF"),
+                Lang.t("เปิดใช้งานลายน้ำ + Timestamp: ", "Enable Watermark + Timestamp: ") + (watermark.isEnabled() ? "ON ✅" : "OFF"),
+                Lang.t("ข้อความลายน้ำ: ", "Watermark Text: ") + (watermark.getText().isEmpty() ? Lang.t("(ไม่ใส่)", "(None)") : watermark.getText()),
+                Lang.t("อัปโหลดภาพโลโก้: ", "Upload Logo Image: ") + (watermark.hasLogo() ? Lang.t("มีโลโก้แล้ว (แตะเปลี่ยน)", "Logo loaded (tap to change)") : Lang.t("ยังไม่ได้เลือก", "Not selected")),
+                Lang.t("ลบรูปโลโก้ออก", "Remove Logo"),
+                Lang.t("รูปแบบวันที่ (DMY/YMD): ", "Date Format (DMY/YMD): ") + WatermarkProcessor.dateLabels()[watermark.getDateFormatIdx()],
+                Lang.t("ฟอนต์ (Font): ", "Font: ") + WatermarkProcessor.fontLabels()[watermark.getFontIdx()],
+                Lang.t("ตำแหน่งวาง: ", "Position: ") + WatermarkProcessor.posLabels()[watermark.getPosIdx()],
+                Lang.t("ขนาดลายน้ำ: ", "Size: ") + watermark.getScalePct() + "%",
+                Lang.t("ความทึบแสง (Opacity): ", "Opacity: ") + watermark.getOpacityPct() + "%",
+                Lang.t("แถบพื้นหลังสีดำอ่านง่าย: ", "Readable Dark Backing: ") + (watermark.isDarkBgEnabled() ? "ON" : "OFF"),
         };
         new AlertDialog.Builder(this)
-                .setTitle("💧 ตั้งค่าลายน้ำ + Timestamp")
+                .setTitle(Lang.t("💧 ตั้งค่าลายน้ำ + Timestamp", "💧 Custom Watermark + Timestamp"))
                 .setItems(items, (d, which) -> {
                     switch (which) {
                         case 0:
@@ -1474,17 +1476,17 @@ public class MainActivity extends AppCompatActivity {
                         case 1: {
                             EditText et = new EditText(this);
                             et.setText(watermark.getText());
-                            et.setHint("เช่น Shot on Ultra 60 / ชื่อร้าน / พิกัด");
+                            et.setHint(Lang.t("เช่น Shot on Ultra 60 / ชื่อร้าน / พิกัด", "e.g. Shot on Ultra 60 / Shop Name / Location"));
                             int pad = (int) (20 * getResources().getDisplayMetrics().density);
                             et.setPadding(pad, pad, pad, pad);
                             new AlertDialog.Builder(this)
-                                    .setTitle("แก้ไขข้อความลายน้ำ")
+                                    .setTitle(Lang.t("แก้ไขข้อความลายน้ำ", "Edit Watermark Text"))
                                     .setView(et)
-                                    .setPositiveButton("บันทึก", (dd, ww) -> {
+                                    .setPositiveButton(Lang.t("บันทึก", "Save"), (dd, ww) -> {
                                         watermark.setText(et.getText().toString().trim());
                                         showWatermarkDialog();
                                     })
-                                    .setNegativeButton("ยกเลิก", (dd, ww) -> showWatermarkDialog())
+                                    .setNegativeButton(Lang.t("ยกเลิก", "Cancel"), (dd, ww) -> showWatermarkDialog())
                                     .show();
                             break;
                         }
@@ -1492,45 +1494,45 @@ public class MainActivity extends AppCompatActivity {
                             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                             i.addCategory(Intent.CATEGORY_OPENABLE);
                             i.setType("image/*");
-                            startActivityForResult(Intent.createChooser(i, "เลือกรูปโลโก้ลายน้ำ (PNG/JPG)"), REQ_PICK_WM_LOGO);
+                            startActivityForResult(Intent.createChooser(i, Lang.t("เลือกรูปโลโก้ลายน้ำ (PNG/JPG)", "Pick Watermark Logo (PNG/JPG)")), REQ_PICK_WM_LOGO);
                             break;
                         }
                         case 3:
                             watermark.clearLogo();
-                            Toast.makeText(this, "ลบโลโก้ออกแล้ว", Toast.LENGTH_SHORT).show();
+                            Toast.makeText(this, Lang.t("ลบโลโก้ออกแล้ว", "Logo removed"), Toast.LENGTH_SHORT).show();
                             showWatermarkDialog();
                             break;
                         case 4:
                             new AlertDialog.Builder(this)
-                                    .setTitle("เลือกรูปแบบวันที่ / Timestamp")
-                                    .setSingleChoiceItems(WatermarkProcessor.DATE_LABELS, watermark.getDateFormatIdx(), (dd, idx) -> {
+                                    .setTitle(Lang.t("เลือกรูปแบบวันที่ / Timestamp", "Choose Date / Timestamp Format"))
+                                    .setSingleChoiceItems(WatermarkProcessor.dateLabels(), watermark.getDateFormatIdx(), (dd, idx) -> {
                                         watermark.setDateFormatIdx(idx);
                                         dd.dismiss();
                                         showWatermarkDialog();
                                     })
-                                    .setNegativeButton("ยกเลิก", (dd, ww) -> showWatermarkDialog())
+                                    .setNegativeButton(Lang.t("ยกเลิก", "Cancel"), (dd, ww) -> showWatermarkDialog())
                                     .show();
                             break;
                         case 5:
                             new AlertDialog.Builder(this)
-                                    .setTitle("เลือกฟอนต์ (Font)")
-                                    .setSingleChoiceItems(WatermarkProcessor.FONT_LABELS, watermark.getFontIdx(), (dd, idx) -> {
+                                    .setTitle(Lang.t("เลือกฟอนต์ (Font)", "Choose Font"))
+                                    .setSingleChoiceItems(WatermarkProcessor.fontLabels(), watermark.getFontIdx(), (dd, idx) -> {
                                         watermark.setFontIdx(idx);
                                         dd.dismiss();
                                         showWatermarkDialog();
                                     })
-                                    .setNegativeButton("ยกเลิก", (dd, ww) -> showWatermarkDialog())
+                                    .setNegativeButton(Lang.t("ยกเลิก", "Cancel"), (dd, ww) -> showWatermarkDialog())
                                     .show();
                             break;
                         case 6:
                             new AlertDialog.Builder(this)
-                                    .setTitle("เลือกตำแหน่งวางลายน้ำ")
-                                    .setSingleChoiceItems(WatermarkProcessor.POS_LABELS, watermark.getPosIdx(), (dd, idx) -> {
+                                    .setTitle(Lang.t("เลือกตำแหน่งวางลายน้ำ", "Choose Watermark Position"))
+                                    .setSingleChoiceItems(WatermarkProcessor.posLabels(), watermark.getPosIdx(), (dd, idx) -> {
                                         watermark.setPosIdx(idx);
                                         dd.dismiss();
                                         showWatermarkDialog();
                                     })
-                                    .setNegativeButton("ยกเลิก", (dd, ww) -> showWatermarkDialog())
+                                    .setNegativeButton(Lang.t("ยกเลิก", "Cancel"), (dd, ww) -> showWatermarkDialog())
                                     .show();
                             break;
                         case 7: {
@@ -1551,7 +1553,7 @@ public class MainActivity extends AppCompatActivity {
                             break;
                     }
                 })
-                .setPositiveButton("เสร็จสิ้น", null)
+                .setPositiveButton(Lang.t("เสร็จสิ้น", "Done"), null)
                 .show();
     }
 
@@ -1560,7 +1562,7 @@ public class MainActivity extends AppCompatActivity {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQ_PICK_WM_LOGO && resultCode == RESULT_OK && data != null && data.getData() != null) {
             boolean ok = watermark.saveLogoFromUri(data.getData());
-            Toast.makeText(this, ok ? "✅ บันทึกโลโก้ลายน้ำแล้ว" : "โหลดรูปโลโก้ไม่สำเร็จ", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, ok ? Lang.t("✅ บันทึกโลโก้ลายน้ำแล้ว", "✅ Watermark logo saved") : Lang.t("โหลดรูปโลโก้ไม่สำเร็จ", "Failed to load logo image"), Toast.LENGTH_SHORT).show();
             showWatermarkDialog();
         }
     }
@@ -1582,14 +1584,14 @@ public class MainActivity extends AppCompatActivity {
         new AlertDialog.Builder(this)
                 .setTitle("Camera2 API Probe")
                 .setView(sv)
-                .setPositiveButton("คัดลอกรายงาน", (d, w) -> {
+                .setPositiveButton(Lang.t("คัดลอกรายงาน", "Copy Report"), (d, w) -> {
                     ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
                     if (cm != null) {
                         cm.setPrimaryClip(ClipData.newPlainText("Camera2 Probe", report));
-                        Toast.makeText(this, "คัดลอกรายงานแล้ว", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(this, Lang.t("คัดลอกรายงานแล้ว", "Report copied"), Toast.LENGTH_SHORT).show();
                     }
                 })
-                .setNegativeButton("ปิด", null)
+                .setNegativeButton(Lang.t("ปิด", "Close"), null)
                 .show();
     }
 
@@ -1612,20 +1614,20 @@ public class MainActivity extends AppCompatActivity {
         layout.addView(cat);
 
         TextView msg = new TextView(this);
-        msg.setText("แก้ช้า แก้แลค ถ่ายไวทันใจ!\nอยากรูปสวยจัดเต็ม เรามี Maewmao Photo Enhancer\n\nไม่ต้องการคำขอบคุณใดๆ ขอแค่ติดตามเพจ\n“แมวเมาเล่าเรื่อง” ก็เป็นพระคุณยิ่งแล้วครับ 🐾");
+        msg.setText(Lang.t("แก้ช้า แก้แลค ถ่ายไวทันใจ!\nอยากรูปสวยจัดเต็ม เรามี Maewmao Photo Enhancer\n\nไม่ต้องการคำขอบคุณใดๆ ขอแค่ติดตามเพจ\n“แมวเมาเล่าเรื่อง” ก็เป็นพระคุณยิ่งแล้วครับ 🐾", "No more shutter lag — shoot fast, shoot crisp!\nWant enhanced photos? Try Maewmao Photo Enhancer!\n\nNo thanks needed — just follow our page\n“MaewMao Lao Ruang” (แมวเมาเล่าเรื่อง) 🐾"));
         msg.setTextSize(14f);
         msg.setTextColor(0xFFEEF1F6);
         msg.setGravity(android.view.Gravity.CENTER);
         layout.addView(msg);
 
         new AlertDialog.Builder(this)
-                .setTitle("🐱 เครดิตผู้สร้าง — Ultra 60 Fastcam v" + getAppVersion())
+                .setTitle(Lang.t("🐱 เครดิตผู้สร้าง — Ultra 60 Fastcam v", "🐱 Credits — Ultra 60 Fastcam v") + getAppVersion())
                 .setView(layout)
-                .setPositiveButton("👉 ติดตามเพจ แมวเมาเล่าเรื่อง", (d, w) ->
+                .setPositiveButton(Lang.t("👉 ติดตามเพจ แมวเมาเล่าเรื่อง", "👉 Follow MaewMao Page"), (d, w) ->
                         OtaUpdater.openUrl(this, "https://www.facebook.com/maewmaolao"))
                 .setNeutralButton("✨ Photo Enhancer", (d, w) ->
                         OtaUpdater.openUrl(this, OtaUpdater.ENHANCER_URL))
-                .setNegativeButton("ปิด", null)
+                .setNegativeButton(Lang.t("ปิด", "Close"), null)
                 .show();
     }
 
@@ -1667,7 +1669,7 @@ public class MainActivity extends AppCompatActivity {
             Intent i = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_GALLERY);
             startActivity(i);
         } catch (Exception e) {
-            Toast.makeText(this, "ไม่พบแอพแกลเลอรีในเครื่อง", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, Lang.t("ไม่พบแอพแกลเลอรีในเครื่อง", "No Gallery app found"), Toast.LENGTH_SHORT).show();
         }
     }
 

@@ -14,6 +14,18 @@ android {
         versionName "1.7.0"
     }
 
+    flavorDimensions "lang"
+    productFlavors {
+        th {
+            dimension "lang"
+            versionName "1.7.0"
+        }
+        en {
+            dimension "lang"
+            versionName "1.7.0-en"
+        }
+    }
+
     signingConfigs {
         release {
             storeFile file("${rootDir}/maewmao-fastcam.jks")

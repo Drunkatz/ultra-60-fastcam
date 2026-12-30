@@ -35,6 +35,11 @@ public final class WatermarkProcessor {
             "มุมซ้ายล่าง", "มุมขวาล่าง", "ล่างกลาง",
             "มุมซ้ายบน", "มุมขวาบน", "กลางภาพ"
     };
+    public static final String[] POS_LABELS_EN = {
+            "Bottom Left", "Bottom Right", "Bottom Center",
+            "Top Left", "Top Right", "Center"
+    };
+    public static String[] posLabels() { return Lang.isEn() ? POS_LABELS_EN : POS_LABELS; }
 
     public static final String[] DATE_FORMATS = {
             "OFF",
@@ -56,6 +61,17 @@ public final class WatermarkProcessor {
             "เฉพาะวันที่ 29/12/2026",
             "เฉพาะเวลา 22:33:05"
     };
+    public static final String[] DATE_LABELS_EN = {
+            "Off (No timestamp)",
+            "DMY 29/12/2026 22:33",
+            "DMY+Sec 29/12/2026 22:33:05",
+            "DMY Dash 29-12-2026 22:33",
+            "DMY Short Month 29 Dec 2026 22:33",
+            "YMD 2026-12-29 22:33:05",
+            "Date Only 29/12/2026",
+            "Time Only 22:33:05"
+    };
+    public static String[] dateLabels() { return Lang.isEn() ? DATE_LABELS_EN : DATE_LABELS; }
 
     public static final String[] FONT_KEYS = {
             "DEFAULT", "BOLD", "SERIF", "MONOSPACE", "BOLD_ITALIC", "CONDENSED"
@@ -64,6 +80,11 @@ public final class WatermarkProcessor {
             "Sans-Serif ปกติ", "Sans-Serif หนา", "Serif คลาสสิก",
             "Monospace (เท่/เทคนิค)", "หนาเอียง (Italic Bold)", "Condensed แคบคม"
     };
+    public static final String[] FONT_LABELS_EN = {
+            "Sans-Serif Regular", "Sans-Serif Bold", "Serif Classic",
+            "Monospace (Technical)", "Bold Italic", "Condensed Crisp"
+    };
+    public static String[] fontLabels() { return Lang.isEn() ? FONT_LABELS_EN : FONT_LABELS; }
 
     private final Context ctx;
     private final SharedPreferences sp;

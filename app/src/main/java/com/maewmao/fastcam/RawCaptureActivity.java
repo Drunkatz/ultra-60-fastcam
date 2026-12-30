@@ -96,6 +96,7 @@ public class RawCaptureActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        Lang.init(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         setContentView(R.layout.activity_raw);
 
@@ -126,6 +127,7 @@ public class RawCaptureActivity extends AppCompatActivity {
         camManager = (CameraManager) getSystemService(Context.CAMERA_SERVICE);
         ioExecutor = Executors.newSingleThreadExecutor();
 
+        ((TextView) findViewById(R.id.rawHint)).setText(Lang.t("บันทึกไฟล์ .dng ดิบไม่ผ่าน Denoise/Sharpen → DCIM/FastCamX", "Saves raw .dng with zero Denoise/Sharpen → DCIM/FastCamX"));
         findViewById(R.id.rawBackBtn).setOnClickListener(v -> finish());
         findViewById(R.id.rawSwitchBtn).setOnClickListener(v -> {
             cameraId = "0".equals(cameraId) ? "1" : "0";
@@ -207,7 +209,7 @@ public class RawCaptureActivity extends AppCompatActivity {
             Size[] rawSizes = map != null ? map.getOutputSizes(ImageFormat.RAW_SENSOR) : null;
             if (rawSizes == null || rawSizes.length == 0) {
                 runOnUiThread(() -> {
-                    Toast.makeText(this, "ID " + cameraId + " ไม่รองรับ RAW_SENSOR", Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, "ID " + cameraId + Lang.t(" ไม่รองรับ RAW_SENSOR", " does not support RAW_SENSOR"), Toast.LENGTH_LONG).show();
                     finish();
                 });
                 return;
@@ -246,7 +248,7 @@ public class RawCaptureActivity extends AppCompatActivity {
                 }
             }, camHandler);
         } catch (Exception e) {
-            runOnUiThread(() -> Toast.makeText(this, "เปิด RAW ไม่สำเร็จ: " + e.getMessage(), Toast.LENGTH_LONG).show());
+            runOnUiThread(() -> Toast.makeText(this, Lang.t("เปิด RAW ไม่สำเร็จ: ", "Failed to open RAW: ") + e.getMessage(), Toast.LENGTH_LONG).show());
         }
     }
 
@@ -266,13 +268,13 @@ public class RawCaptureActivity extends AppCompatActivity {
                             updateRepeatingRequest();
                         }
                         @Override public void onConfigureFailed(@NonNull CameraCaptureSession session) {
-                            runOnUiThread(() -> Toast.makeText(RawCaptureActivity.this, "Session RAW ล้มเหลว", Toast.LENGTH_SHORT).show());
+                            runOnUiThread(() -> Toast.makeText(RawCaptureActivity.this, Lang.t("Session RAW ล้มเหลว", "RAW session failed"), Toast.LENGTH_SHORT).show());
                         }
                     },
                     camHandler
             );
         } catch (Exception e) {
-            runOnUiThread(() -> Toast.makeText(this, "สร้าง Session ไม่ได้: " + e.getMessage(), Toast.LENGTH_SHORT).show());
+            runOnUiThread(() -> Toast.makeText(this, Lang.t("สร้าง Session ไม่ได้: ", "Cannot create session: ") + e.getMessage(), Toast.LENGTH_SHORT).show());
         }
     }
 
@@ -346,7 +348,7 @@ public class RawCaptureActivity extends AppCompatActivity {
             }, camHandler);
         } catch (Exception e) {
             isCapturing = false;
-            runOnUiThread(() -> Toast.makeText(this, "ถ่าย RAW ไม่สำเร็จ: " + e.getMessage(), Toast.LENGTH_SHORT).show());
+            runOnUiThread(() -> Toast.makeText(this, Lang.t("ถ่าย RAW ไม่สำเร็จ: ", "RAW capture failed: ") + e.getMessage(), Toast.LENGTH_SHORT).show());
         }
     }
 
@@ -378,12 +380,12 @@ public class RawCaptureActivity extends AppCompatActivity {
                 long saveMs = SystemClock.elapsedRealtime() - tSave;
                 runOnUiThread(() -> {
                     rawHud.setText(String.format(Locale.US, "DNG OK • %dms + %dms [%s]", capMs, saveMs, rawSize.getWidth() + "×" + rawSize.getHeight()));
-                    Toast.makeText(this, "บันทึก RAW แล้ว: DCIM/FastCamX/" + name, Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, Lang.t("บันทึก RAW แล้ว: DCIM/FastCamX/", "RAW saved: DCIM/FastCamX/") + name, Toast.LENGTH_SHORT).show();
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
                     rawHud.setText("DNG ERR: " + e.getMessage());
-                    Toast.makeText(this, "บันทึก DNG ไม่สำเร็จ: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, Lang.t("บันทึก DNG ไม่สำเร็จ: ", "Failed to save DNG: ") + e.getMessage(), Toast.LENGTH_SHORT).show();
                 });
             } finally {
                 img.close();

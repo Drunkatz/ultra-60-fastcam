@@ -3,10 +3,11 @@
 # 🐱📸 Ultra 60 Fastcam
 
 **แก้ช้า! แก้แลค! กดชัตเตอร์ปุ๊บ ติดปั๊บ — กล้อง CameraX + Camera2 `LEVEL_3` ตัวจิ๋วสำหรับ TCL NXTPAPER 60 Ultra (`MT6878`)**
+*Zero-lag CameraX + Camera2 `LEVEL_3` camera app (~12 MB) built to eliminate shutter lag on TCL NXTPAPER 60 Ultra (`MT6878`).*
 
-<img src="./assets/promo_poster.jpg" alt="Ultra 60 Fastcam Promo Poster by MaewMao" width="440" />
+<img src="./assets/promo_poster.jpg" alt="Ultra 60 Fastcam Promo Poster by MaewMao (Catnip Edition)" width="440" />
 
-[![Release](https://img.shields.io/badge/version-v1.7.0-4f8cff?style=for-the-badge)](https://github.com/Drunkatz/ultra-60-fastcam/releases/latest)
+[![Release](https://img.shields.io/badge/version-v1.7.0%20%7C%201.7.0--en-4f8cff?style=for-the-badge)](https://github.com/Drunkatz/ultra-60-fastcam/releases/latest)
 [![Size](https://img.shields.io/badge/APK-~12%20MB%20(vs%20126.5%20MB)-22c55e?style=for-the-badge)](https://github.com/Drunkatz/ultra-60-fastcam/releases/latest)
 [![OTA](https://img.shields.io/badge/GitHub%20OTA-Built--in-fbbf24?style=for-the-badge)](https://github.com/Drunkatz/ultra-60-fastcam/releases/latest)
 [![Follow Page](https://img.shields.io/badge/Facebook-แมวเมาเล่าเรื่อง-1877F2?style=for-the-badge&logo=facebook)](https://www.facebook.com/maewmaolao)
@@ -15,41 +16,47 @@
 
 ---
 
-## 🔥 ทำไมต้อง Ultra 60 Fastcam?
+## 📥 ดาวน์โหลด & ติดตั้ง / Download & Install
 
-แอพกล้องติดเครื่อง `com.tcl.camera` หนักถึง **126.5 MB** พ่วง TFLite / Style Transfer / FFmpeg / Filter หลายสิบ MB + telemetry ทำให้กดชัตเตอร์หน่วงและรอ post-process นาน...
+ไปที่หน้า **[Releases ล่าสุด / Latest Release](https://github.com/Drunkatz/ultra-60-fastcam/releases/latest)** และเลือกไฟล์ติดตั้งตามภาษาที่ต้องการ (Android 10+, ติดตั้งคู่กับแอพกล้องเดิมได้ไม่ทับกัน):
 
-**Ultra 60 Fastcam** ถอดของหนักออกหมด เหลือแค่ **~12 MB** วิ่งตรงเข้า **Camera2 `LEVEL_3`** ของ **TCL T951K (`mt6878`)** แบบคลีนๆ!
-
-- ⚡ **แก้ช้า แก้แลคจริง:** กล้องหลัง (`ZSL-Reproc: NO`) บังคับ `MINIMIZE_LATENCY` + ปิด Scene AI / ตัด `NOISE_REDUCTION` & `EDGE` ส่วนเกิน พร้อมเขียนไฟล์แบบ **Async Background IO (2 Threads)** ไม่บล็อกชัตเตอร์
-- 🏃 **โหมด `ACTION`:** ล็อกชัตเตอร์ไว **`1/500s`** + ปิด NR/Edge หยุดทุกความเคลื่อนไหว กดแล้วไม่เบลอ
-- 🌈 **In-App `HDR` Fusion (3 เฟรม ±EV):** รวมภาพเองด้วย LUT single-pass เร็วๆ (`±4 / ±6 / ±8 EV`, Strength `60%–100%`) ไม่ง้อ TCL Vendor Extension ที่ปิดไว้
-- 🌙 **In-App `NIGHT` Stack (3–4 เฟรม + OIS):** ดึง **`OIS: YES`** ของกล้องหลังมาซ้อนเฟรมลด noise พร้อม **Shadow Lift**
-- 📐 **ปลดล็อก `12.6 MP` HiRes JPEG:** สลับ **`9.4M` (เร็วสุด)** ↔ **`12.6M` (`4096×3072` หลัง / `3264×2448` หน้า)** เต็มสัดส่วน 4:3
-- 🧪 **โหมด `RAW (.dng)` แท้ (`LEVEL_3`):** บันทึกไฟล์ `.dng` ดิบ **`4096×3072` (12.6 MP)** / **`3264×2448` (8.0 MP)** ผ่าน `DngCreator` ไม่ผ่าน Denoise/Sharpen
-- 🎛️ **PRO Mode เต็มช่วงฮาร์ดแวร์:** `ISO 100–19200` · `Shutter 1/10000s–0.40s` · `EV -12..+12` · `WB` ปรับสดไม่ต้อง re-bind
-- 🎬 **VIDEO (`1080p / 4K`)** + **Burst Shot** (กดค้างชัตเตอร์) + **ปุ่มลด/เพิ่มเสียงถ่ายภาพ** + **Camera2 Probe (`i`)** + **HUD วัดความเร็วสด (`ms`)**
-- 🔄 **GitHub OTA Update ในตัว:** เช็กเวอร์ชันใหม่อัตโนมัติจาก Releases และกดอัปเดตได้ในเมนู `⚙`
+| ภาษา / Language | เวอร์ชัน / Version | ไฟล์ติดตั้ง / Installer |
+| --- | --- | --- |
+| 🇹🇭 **ภาษาไทย (Thai)** | `v1.7.0` | [`Ultra60-Fastcam-v1.7.0-signed.apk`](https://github.com/Drunkatz/ultra-60-fastcam/releases/download/v1.7.0/Ultra60-Fastcam-v1.7.0-signed.apk) |
+| 🇬🇧 **English (Forced EN UI)** | `v1.7.0-en` | [`Ultra60-Fastcam-v1.7.0-en-signed.apk`](https://github.com/Drunkatz/ultra-60-fastcam/releases/download/v1.7.0/Ultra60-Fastcam-v1.7.0-en-signed.apk) |
 
 ---
 
-## ✨ ถ่ายไวแล้ว... อยากได้รูปสวยจัดเต็ม?
+## 🔥 ฟีเจอร์เด่น / Key Features
 
-เราแยกหน้าที่กันชัดเจนเพื่อความเร็วสูงสุด:
-1. **ถ่ายให้เร็วที่สุด** ด้วย **Ultra 60 Fastcam** (แก้ช้า แก้แลค ได้ไฟล์คมๆ ทันช็อต)
-2. **แต่งภาพให้สวยจัดเต็ม** ด้วย 👉 **[Maewmao Photo Enhancer](https://github.com/Drunkatz/maewmao-photo-enhancer)** (Upscale 2×/4×, Auto Level, Detail-Preserving Denoise, แก้ Distortion 4 มุม, ลายน้ำ Batch!)
+แอพกล้องติดเครื่อง `com.tcl.camera` หนักถึง **126.5 MB** พ่วง TFLite / Style Transfer / FFmpeg / telemetry ทำให้กดชัตเตอร์หน่วงและรอ post-process นาน — **Ultra 60 Fastcam** ตัดของหนักออกหมด เหลือแค่ **~12 MB** วิ่งตรงเข้า Camera2 `LEVEL_3` แบบคลีนๆ!
+*Stock `com.tcl.camera` is 126.5 MB with TFLite, Style Transfer, FFmpeg, and telemetry. Ultra 60 Fastcam strips all bloat down to ~12 MB talking straight to Camera2 `LEVEL_3`.*
+
+- ⚡ **FAST Mode (แก้ช้า แก้แลค):** บังคับ `MINIMIZE_LATENCY` บนกล้องหลัง (`ZSL-Reproc: NO`) และ `ZSL` บนกล้องหน้า + ปิด Scene AI + บันทึกไฟล์แบบ **Async Background IO (2 Threads)** / *Non-blocking async saves with tuned ISP modes.*
+- 🎚️ **Continuous Zoom Dial (`1.0× – 6.0×`):** หมุน/เลื่อนซูมละเอียด `0.01×` ซิงก์กับปุ่ม `1× / 2× / 3× / 6×` และ Pinch-to-Zoom ครบทุกโหมด CameraX / *Smooth 0.01× zoom dial synced across all modes.*
+- 🏃 **ACTION Mode:** ล็อกชัตเตอร์ไว **`1/500s`** + ปิด NR/Edge หยุดทุกความเคลื่อนไหว / *Freezes fast motion with minimal processing lag.*
+- 🔬 **SUPER MACRO Mode:** ซูมเริ่มต้น **`2×`** + สไลเดอร์ปรับระยะโฟกัสใกล้สุด พร้อมปุ่มลัด `CLOSE / 15cm / 30cm / AF / 🔦` + OIS / *Manual close-focus control with quick distance presets and torch.*
+- 🌈 **In-App HDR Fusion (3-Frame ±EV):** รวมภาพ 3 เฟรม (`±4 / ±6 / ±8 EV`) ด้วย LUT single-pass เร็วๆ ไม่ง้อ OEM Extension / *Fast LUT-based exposure fusion with configurable strength.*
+- 🌙 **In-App Night Stack (3–4 Frames + OIS):** ซ้อนเฟรมลด noise พร้อม Shadow Lift / *Handheld multi-frame low-light stacking using hardware OIS.*
+- 📐 **HiRes JPEG (`12.6 MP` / `8.0 MP`):** สลับ **`9.4M` (เร็วสุด)** ↔ **`12.6M` (`4096×3072` หลัง / `3264×2448` หน้า)** / *Unlocks full 4:3 HiRes stream.*
+- 🧪 **RAW (`.dng`) Mode (`LEVEL_3`):** ถ่ายไฟล์ `.dng` ดิบ `4096×3072` (12.6 MP) / `3264×2448` (8.0 MP) ผ่าน `DngCreator` ไม่ผ่าน Denoise/Sharpen / *True uncompressed DNG capture.*
+- 🎛️ **PRO MANUAL (+ MF):** `ISO 100–19200` · `Shutter 1/10000s–0.40s` · `EV -12..+12` · `WB` · **Manual Focus (`MF` cm/m/∞)** ปรับสดไม่ต้อง re-bind / *Full live manual controls.*
+- 💧 **Custom Watermark + Timestamp:** อัปโหลดโลโก้ PNG/JPG/WebP, ตั้งข้อความเอง, **8 รูปแบบ DMY/YMD**, **6 ฟอนต์**, **6 ตำแหน่งวาง** (0 overhead เมื่อปิด) / *Logo, text, date formats, fonts, placement, opacity, dark backing.*
+- 🎬 **VIDEO (`1080p / 4K`)** + **Burst Shot** + **Volume Shutter** + **Camera2 Probe (`i`)** + **Speed Telemetry HUD (`ms`)**
+- 🔄 **GitHub OTA Update:** เช็กเวอร์ชันใหม่อัตโนมัติ (ตัว `-en.apk` เลือกโหลด `-en.apk` ให้อัตโนมัติ!) / *Built-in flavor-aware GitHub Releases update checker.*
 
 ---
 
-## 📥 วิธีติดตั้ง
+## ✨ ถ่ายไวแล้ว... อยากรูปสวยจัดเต็ม? / Want Enhanced Photos?
 
-ไปที่หน้า **[Releases ล่าสุด](https://github.com/Drunkatz/ultra-60-fastcam/releases/latest)** แล้วดาวน์โหลด `Ultra60-Fastcam-v1.7.0-signed.apk` ไปติดตั้งบนมือถือ Android 10+ ได้เลย (ติดตั้งคู่กับแอพกล้องเดิมได้ ไม่ทับกัน)
+1. **ถ่ายให้เร็วที่สุด / Shoot with zero lag:** **Ultra 60 Fastcam**
+2. **แต่งภาพให้สวยจัดเต็ม / Enhance with AI & Detail-Preserving Pipeline:** 👉 **[Maewmao Photo Enhancer](https://github.com/Drunkatz/maewmao-photo-enhancer)** (Upscale 2×/4×, Auto Level, Denoise, 4-Corner Lens Distortion Fix, Batch Watermark!)
 
 ---
 
 ## 🔬 ผล Camera2 Probe จริงบน TCL T951K (`mt6878`)
 
-| รายการ | ID 0 (BACK) | ID 1 (FRONT) |
+| รายการ / Spec | ID 0 (BACK) | ID 1 (FRONT) |
 | --- | --- | --- |
 | Hardware Level | `LEVEL_3` | `LEVEL_3` |
 | Standard JPEG | `3072×3072` (9.4 MP) | `2448×2448` (6.0 MP) |
@@ -66,5 +73,8 @@
 <img src="./assets/maewmao_credit.png" alt="8-bit tipsy orange cat holding catnip bottle" width="180" />
 
 **ไม่ต้องการคำขอบคุณใดๆ ขอแค่ติดตามเพจ [“แมวเมาเล่าเรื่อง”](https://www.facebook.com/maewmaolao) ก็เป็นพระคุณยิ่งแล้วครับ 🐾**
+*No thanks needed — just follow our page **MaewMao Lao Ruang** on Facebook!*
+
+*(หมายเหตุ: **แมวเมา** = เมา **Catnip** แคทนิปแมว 100% 🐱)*
 
 </div>

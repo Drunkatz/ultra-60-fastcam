@@ -89,15 +89,15 @@ public final class CameraSettings {
 
     public String getNrLabel() {
         int m = getNrMode();
-        if (m == NR_OFF) return "OFF (เร็วสุด)";
-        if (m == NR_HIGH) return "HQ (เนียนสุด)";
-        return "FAST (สมดุล)";
+        if (m == NR_OFF) return Lang.t("OFF (เร็วสุด)", "OFF (Fastest)");
+        if (m == NR_HIGH) return Lang.t("HQ (เนียนสุด)", "HQ (Smoothest)");
+        return Lang.t("FAST (สมดุล)", "FAST (Balanced)");
     }
 
     public String getEdgeLabel() {
         int m = getEdgeMode();
-        if (m == EDGE_OFF) return "OFF (เร็วสุด)";
-        if (m == EDGE_HIGH) return "HQ (คมสุด)";
-        return "FAST (สมดุล)";
+        if (m == EDGE_OFF) return Lang.t("OFF (เร็วสุด)", "OFF (Fastest)");
+        if (m == EDGE_HIGH) return Lang.t("HQ (คมสุด)", "HQ (Sharpest)");
+        return Lang.t("FAST (สมดุล)", "FAST (Balanced)");
     }
 }

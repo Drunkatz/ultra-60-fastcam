@@ -43,7 +43,7 @@ public final class OtaUpdater {
                 if (code == 404) {
                     if (!silentIfLatest) {
                         activity.runOnUiThread(() ->
-                                Toast.makeText(activity, "ยังไม่มี release ใหม่บน GitHub", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(activity, Lang.t("ยังไม่มี release ใหม่บน GitHub", "No GitHub release found yet"), Toast.LENGTH_SHORT).show()
                         );
                     }
                     return;
@@ -60,19 +60,29 @@ public final class OtaUpdater {
 
                 JSONObject json = new JSONObject(sb.toString());
                 String tag = json.optString("tag_name", "").trim();
-                String body = json.optString("body", "อัปเดตประสิทธิภาพและฟีเจอร์ใหม่");
+                String body = json.optString("body", Lang.t("อัปเดตประสิทธิภาพและฟีเจอร์ใหม่", "Performance and feature updates"));
                 String downloadUrl = json.optString("html_url", RELEASES_PAGE);
 
                 JSONArray assets = json.optJSONArray("assets");
                 if (assets != null) {
+                    String fallbackApk = null;
+                    String preferredApk = null;
+                    boolean wantEn = Lang.isEn();
                     for (int i = 0; i < assets.length(); i++) {
                         JSONObject a = assets.getJSONObject(i);
                         String name = a.optString("name", "").toLowerCase();
                         if (name.endsWith(".apk")) {
-                            downloadUrl = a.optString("browser_download_url", downloadUrl);
-                            break;
+                            String u = a.optString("browser_download_url", "");
+                            boolean isEnApk = name.contains("-en");
+                            if (fallbackApk == null) fallbackApk = u;
+                            if (wantEn == isEnApk) {
+                                preferredApk = u;
+                                break;
+                            }
                         }
                     }
+                    if (preferredApk != null && !preferredApk.isEmpty()) downloadUrl = preferredApk;
+                    else if (fallbackApk != null && !fallbackApk.isEmpty()) downloadUrl = fallbackApk;
                 }
 
                 String latestNorm = normalizeVersion(tag);
@@ -85,20 +95,20 @@ public final class OtaUpdater {
                     if (activity.isFinishing() || activity.isDestroyed()) return;
                     if (newer) {
                         new AlertDialog.Builder(activity)
-                                .setTitle("🚀 พบอัปเดตใหม่: " + finalTag)
-                                .setMessage("เวอร์ชันปัจจุบัน: v" + currNorm + "\n\n" + trimNotes(body))
-                                .setPositiveButton("ดาวน์โหลด APK", (d, w) -> openUrl(activity, finalUrl))
-                                .setNeutralButton("เปิดหน้า GitHub", (d, w) -> openUrl(activity, RELEASES_PAGE))
-                                .setNegativeButton("ไว้ทีหลัง", null)
+                                .setTitle(Lang.t("🚀 พบอัปเดตใหม่: ", "🚀 Update available: ") + finalTag)
+                                .setMessage(Lang.t("เวอร์ชันปัจจุบัน: v", "Current version: v") + currNorm + "\n\n" + trimNotes(body))
+                                .setPositiveButton(Lang.t("ดาวน์โหลด APK", "Download APK"), (d, w) -> openUrl(activity, finalUrl))
+                                .setNeutralButton(Lang.t("เปิดหน้า GitHub", "Open GitHub"), (d, w) -> openUrl(activity, RELEASES_PAGE))
+                                .setNegativeButton(Lang.t("ไว้ทีหลัง", "Later"), null)
                                 .show();
                     } else if (!silentIfLatest) {
-                        Toast.makeText(activity, "✅ คุณใช้เวอร์ชันล่าสุดแล้ว (v" + currNorm + ")", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(activity, Lang.t("✅ คุณใช้เวอร์ชันล่าสุดแล้ว (v", "✅ Up to date (v") + currNorm + ")", Toast.LENGTH_SHORT).show();
                     }
                 });
             } catch (Exception e) {
                 if (!silentIfLatest) {
                     activity.runOnUiThread(() ->
-                            Toast.makeText(activity, "เช็กอัปเดตไม่สำเร็จ: " + e.getMessage(), Toast.LENGTH_SHORT).show()
+                            Toast.makeText(activity, Lang.t("เช็กอัปเดตไม่สำเร็จ: ", "Update check failed: ") + e.getMessage(), Toast.LENGTH_SHORT).show()
                     );
                 }
             } finally {
@@ -111,7 +121,7 @@ public final class OtaUpdater {
         try {
             activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
         } catch (Exception e) {
-            Toast.makeText(activity, "ไม่สามารถเปิดลิงก์ได้", Toast.LENGTH_SHORT).show();
+            Toast.makeText(activity, Lang.t("ไม่สามารถเปิดลิงก์ได้", "Cannot open link"), Toast.LENGTH_SHORT).show();
         }
     }
 

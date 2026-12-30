@@ -188,6 +188,8 @@ public class MainActivity extends AppCompatActivity {
     private TextView lblEv, lblIso, lblShutter, lblFocus, btnWb, btnProReset;
     private TextView lblMacroDist, btnMacroClose, btnMacro15, btnMacro30, btnMacroAf, btnMacroTorch;
     private SeekBar seekEv, seekIso, seekShutter, seekFocus, seekMacro;
+    private TextView lblZoomDial;
+    private SeekBar seekZoomDial;
     private TextView zoom1, zoom2, zoom3, zoom6;
     private TextView modeFast, modeAction, modeMacro, modeHdr, modeNight, modeRaw, modePro, modeVideo;
 
@@ -319,6 +321,30 @@ public class MainActivity extends AppCompatActivity {
         btnMacroAf = findViewById(R.id.btnMacroAf);
         btnMacroTorch = findViewById(R.id.btnMacroTorch);
 
+        lblZoomDial = findViewById(R.id.lblZoomDial);
+        seekZoomDial = findViewById(R.id.seekZoomDial);
+        seekZoomDial.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
+                if (!fromUser) return;
+                float target = 0.60f + (progress / 100.0f);
+                lblZoomDial.setText(String.format(Locale.US, "%.1f×", target));
+                if (target >= 0.99f || minZoom < 0.95f) {
+                    setZoomRatioInternal(target, false);
+                }
+            }
+            @Override public void onStartTrackingTouch(SeekBar sb) {}
+            @Override
+            public void onStopTrackingTouch(SeekBar sb) {
+                float target = 0.60f + (sb.getProgress() / 100.0f);
+                if (target < 0.95f && minZoom >= 0.95f) {
+                    openUltrawide();
+                    // Snap dial back to 1.0x if Aux camera wasn't opened
+                    sb.setProgress(40);
+                    lblZoomDial.setText("1.0×");
+                }
+            }
+        });
         TextView zoomWide = findViewById(R.id.zoomWide);
         zoomWide.setOnClickListener(v -> openUltrawide());
         zoom1 = findViewById(R.id.zoom1);
@@ -893,9 +919,18 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void setZoomRatio(float target) {
+        setZoomRatioInternal(target, true);
+    }
+
+    private void setZoomRatioInternal(float target, boolean updateDial) {
         if (camera == null) return;
         float clamped = Math.max(minZoom, Math.min(maxZoom, target));
         camera.getCameraControl().setZoomRatio(clamped);
+        if (updateDial && seekZoomDial != null && lblZoomDial != null) {
+            int prog = Math.max(0, Math.min(seekZoomDial.getMax(), Math.round((clamped - 0.60f) * 100f)));
+            seekZoomDial.setProgress(prog);
+            lblZoomDial.setText(String.format(Locale.US, "%.1f×", clamped));
+        }
         TextView[] pills = {zoom1, zoom2, zoom3, zoom6};
         float[] vals = {1.0f, 2.0f, 3.0f, 6.0f};
         for (int i = 0; i < pills.length; i++) {

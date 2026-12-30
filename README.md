@@ -6,7 +6,7 @@
 
 <img src="./assets/promo_poster.jpg" alt="Ultra 60 Fastcam Promo Poster by MaewMao" width="440" />
 
-[![Release](https://img.shields.io/badge/version-v1.6.0-4f8cff?style=for-the-badge)](https://github.com/Drunkatz/ultra-60-fastcam/releases/latest)
+[![Release](https://img.shields.io/badge/version-v1.6.1-4f8cff?style=for-the-badge)](https://github.com/Drunkatz/ultra-60-fastcam/releases/latest)
 [![Size](https://img.shields.io/badge/APK-~12%20MB%20(vs%20126.5%20MB)-22c55e?style=for-the-badge)](https://github.com/Drunkatz/ultra-60-fastcam/releases/latest)
 [![OTA](https://img.shields.io/badge/GitHub%20OTA-Built--in-fbbf24?style=for-the-badge)](https://github.com/Drunkatz/ultra-60-fastcam/releases/latest)
 [![Follow Page](https://img.shields.io/badge/Facebook-แมวเมาเล่าเรื่อง-1877F2?style=for-the-badge&logo=facebook)](https://www.facebook.com/maewmaolao)
@@ -43,7 +43,7 @@
 
 ## 📥 วิธีติดตั้ง
 
-ไปที่หน้า **[Releases ล่าสุด](https://github.com/Drunkatz/ultra-60-fastcam/releases/latest)** แล้วดาวน์โหลด `Ultra60-Fastcam-v1.6.0-signed.apk` ไปติดตั้งบนมือถือ Android 10+ ได้เลย (ติดตั้งคู่กับแอพกล้องเดิมได้ ไม่ทับกัน)
+ไปที่หน้า **[Releases ล่าสุด](https://github.com/Drunkatz/ultra-60-fastcam/releases/latest)** แล้วดาวน์โหลด `Ultra60-Fastcam-v1.6.1-signed.apk` ไปติดตั้งบนมือถือ Android 10+ ได้เลย (ติดตั้งคู่กับแอพกล้องเดิมได้ ไม่ทับกัน)
 
 ---
 

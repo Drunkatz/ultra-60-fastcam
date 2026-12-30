@@ -84,23 +84,17 @@ public class AuxWideActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        setContentView(R.layout.activity_raw);
+        setContentView(R.layout.activity_wide);
 
-        surfaceView = findViewById(R.id.rawSurface);
-        flashView = findViewById(R.id.rawFlash);
-        shutterBtn = findViewById(R.id.rawShutterBtn);
-        hudText = findViewById(R.id.rawHud);
-        badgeText = findViewById(R.id.rawBadge);
-        switchBtn = findViewById(R.id.rawSwitchBtn);
+        surfaceView = findViewById(R.id.wideSurface);
+        flashView = findViewById(R.id.wideFlash);
+        shutterBtn = findViewById(R.id.wideShutterBtn);
+        hudText = findViewById(R.id.wideHud);
+        badgeText = findViewById(R.id.wideBadge);
+        switchBtn = findViewById(R.id.wideSwitchBtn);
 
-        // Hide manual ISO/Shutter sliders in simple aux JPEG mode
-        findViewById(R.id.rawIsoLbl).setVisibility(View.GONE);
-        findViewById(R.id.rawIsoSeek).setVisibility(View.GONE);
-        findViewById(R.id.rawShutterLbl).setVisibility(View.GONE);
-        findViewById(R.id.rawShutterSeek).setVisibility(View.GONE);
-
-        View topBar = findViewById(R.id.rawTopBar);
-        View bottomBar = findViewById(R.id.rawBottomBar);
+        View topBar = findViewById(R.id.wideTopBar);
+        View bottomBar = findViewById(R.id.wideBottomBar);
         float dp = getResources().getDisplayMetrics().density;
         ViewCompat.setOnApplyWindowInsetsListener(topBar, (v, wi) -> {
             Insets ins = wi.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
@@ -127,7 +121,7 @@ public class AuxWideActivity extends AppCompatActivity {
             cameraId = auxIds.get(0);
         }
 
-        findViewById(R.id.rawBackBtn).setOnClickListener(v -> finish());
+        findViewById(R.id.wideBackBtn).setOnClickListener(v -> finish());
         switchBtn.setOnClickListener(v -> {
             if (auxIds.size() <= 1) {
                 Toast.makeText(this, "พบเลนส์เสริมที่เปิดได้เพียง ID " + cameraId, Toast.LENGTH_SHORT).show();

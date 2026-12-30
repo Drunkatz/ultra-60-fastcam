@@ -513,6 +513,37 @@
                 android:textStyle="bold" />
         </LinearLayout>
 
+        <!-- Continuous Smooth Zoom Dial (0.6× – 6.0×) -->
+        <LinearLayout
+            android:id="@+id/zoomDialRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:background="@drawable/bg_pill"
+            android:paddingStart="12dp"
+            android:paddingEnd="10dp"
+            android:paddingTop="3dp"
+            android:paddingBottom="3dp"
+            android:layout_marginBottom="8dp">
+            <TextView
+                android:id="@+id/lblZoomDial"
+                android:layout_width="48dp"
+                android:layout_height="wrap_content"
+                android:text="1.0×"
+                android:textColor="@color/accent_blue"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:fontFamily="monospace" />
+            <SeekBar
+                android:id="@+id/seekZoomDial"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:max="540"
+                android:progress="40" />
+        </LinearLayout>
+
         <!-- Mode Selector Strip -->
         <HorizontalScrollView
             android:layout_width="match_parent"

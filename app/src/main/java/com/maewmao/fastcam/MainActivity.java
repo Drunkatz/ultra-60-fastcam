@@ -312,6 +312,8 @@ public class MainActivity extends AppCompatActivity {
         }
     };
 
+    private boolean isActivityResumed = false;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -352,7 +354,7 @@ public class MainActivity extends AppCompatActivity {
         try {
             return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception e) {
-            return "1.9.0";
+            return "1.9.1";
         }
     }
 
@@ -827,7 +829,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void bindCamera() {
-        if (cameraProvider == null) return;
+        if (cameraProvider == null || !isActivityResumed || isFinishing() || isDestroyed()) return;
         cameraProvider.unbindAll();
 
         CameraSelector base = new CameraSelector.Builder().requireLensFacing(lensFacing).build();
@@ -2017,9 +2019,56 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (cameraProvider != null && hasCameraPermission()) {
-            bindCamera();
+        isActivityResumed = true;
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (cameraProvider != null && hasCameraPermission() && previewView != null) {
+            // Post camera bind after the window transition frame so launchers never stutter/freeze
+            previewView.post(() -> {
+                if (isActivityResumed && !isFinishing() && !isDestroyed()) {
+                    bindCamera();
+                }
+            });
         }
+    }
+
+    @Override
+    protected void onPause() {
+        isActivityResumed = false;
+        // Immediately stop all repeating loops, PixelCopy/getBitmap calls, and sensor Binder floods
+        isBursting = false;
+        isCountingDown = false;
+        if (isSweeping) {
+            isSweeping = false;
+            mainHandler.removeCallbacks(sweepTickRunnable);
+        }
+        if (isLongCapturing) {
+            stopAndSaveLongExposure();
+        }
+        cancelPendingZoomRestore();
+        mainHandler.removeCallbacks(burstRunnable);
+        mainHandler.removeCallbacks(longTimerRunnable);
+        unregisterRotationSensor();
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        super.onPause();
+    }
+
+    @Override
+    protected void onStop() {
+        isActivityResumed = false;
+        stopRecordingIfActive();
+        unregisterRotationSensor();
+        cancelPendingZoomRestore();
+        // Release CameraX & SurfaceView immediately so TCL / Microsoft / Nova launchers never hang on SurfaceFlinger
+        if (cameraProvider != null) {
+            try {
+                cameraProvider.unbindAll();
+            } catch (Exception ignored) {
+            }
+        }
+        camera = null;
+        imageCapture = null;
+        videoCapture = null;
+        super.onStop();
     }
 
     // =========================================================================

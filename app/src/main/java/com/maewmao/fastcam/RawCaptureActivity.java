@@ -180,10 +180,11 @@ public class RawCaptureActivity extends AppCompatActivity {
         closeCamera();
         if (camThread != null) {
             camThread.quitSafely();
-            try { camThread.join(); } catch (InterruptedException ignored) {}
+            try { camThread.join(400L); } catch (InterruptedException ignored) {}
             camThread = null;
             camHandler = null;
         }
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         super.onPause();
     }
 
